@@ -35,7 +35,7 @@ function stepDr4b(r,lastLift){
  // Local velocity impulses include turning about the drive center and
  // the change in mast velocity as the chassis rocks back onto its wheels.
  const forward=f*dx+h*dz-24*(pitchRate-q.pitchRate);
- const momentArm=robotSpec(r).reach+(r.model==='botty-d'?0:novReach(r.lift)-NOV.reach);
+ const momentArm=robotSpec(r).reach+(novReach(r.lift)-NOV.reach);
  const side=f*dz-h*dx+(r.omega-q.yaw)*momentArm-24*(rollRate-q.rollRate);
  q.liftSpeed=speed;q.yaw=r.omega;q.pitchRate=pitchRate;q.rollRate=rollRate;
  const gain=ext*(.31+.03*load);

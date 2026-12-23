@@ -15,9 +15,7 @@ const conceptSpecs=(()=>{
    radius:7.55,rear:7.25,guideSlope:1.44,guideClearance:1.4,goalSeat:reach,
    hull:[[-7.2,7.08],[-7.03,3.91],[7.2,7.08],[8.56,4.61],[id==='banshee'?10.27:id==='clawscade'?8.92:9.5,3.6]]};
  }
- for(const [id,def] of Object.entries(communityBots)){
-  result[id]=communitySpec(id,result[def.base],def);
- }
+
  return result;
 })();
 function conceptHeight(r,lift){
@@ -27,10 +25,7 @@ function conceptHeight(r,lift){
   return Math.max(17.32,15.87+lift*lower/(lower+upper),
     lift+(mechanism(r.model)==='dr4b-roller'?8.23:7.155));
  }
- if(spec.kind==='Continuous'){
-  const [a,b,c]=continuousSlides(lift,spec.liftMax);
-  return Math.max(17.4,17.08+a,17.19+b,17.2+c,8.5+lift);
- }
+
  return Math.max(17.4,17.08+lift/3,17.19+lift*2/3,8.5+lift);
 }
 // The wrist pitches around the contact line. A short slide joins the
@@ -60,11 +55,8 @@ function conceptPose(r,place,flex=()=>{},wrist=()=>{},originalJaw=null){
   for(const [x,y,direction] of throughIntakeDrums)place('Intake drum',x,y,0,0,direction*feed);
  }
  for(const sign of [-1,1]){
-  place('Drive gear',spec.axles?.[1]??-.45,spec.wheelRadius,sign*(spec.community?spec.track/2+.69:6.46),0,-((sign>0?r.wheelR:r.wheelL)||0));
-  if(hasFloorFeed(r)&&spec.community){
-   place('Intake drum',5.85,1.43,sign*3.1,0,rollers);
-   place('Intake drum',4.26,2.28,sign*3.1,0,-rollers);
-  }
+  place('Drive gear',spec.axles?.[1]??-.45,spec.wheelRadius,sign*6.46,0,-((sign>0?r.wheelR:r.wheelL)||0));
+
   if(flaps)place('Flap',-5.48,13.2,sign*3.6,0,toggle);
   else place('Toggle wheel',-6.47,13.2,sign*3.6,0,toggle);
  }
@@ -72,8 +64,8 @@ function conceptPose(r,place,flex=()=>{},wrist=()=>{},originalJaw=null){
  const dx=reach-spec.reach;
  if(dr){
   const {pivot=2,lower=NOV.lower}=spec;
-  const angle=spec.lower===spec.upper&&spec.community?linkageAngle(spec,h):novAngle(h);
-  const turn=angle-(spec.lower===spec.upper&&spec.community?linkageAngle(spec,0):-pi/4);
+  const angle=novAngle(h);
+  const turn=angle+pi/4;
   const back=pivot-lower*Math.cos(angle),base=13.511+lower*Math.sin(angle);
   for(const side of [-1,1]){
    for(const y of [0,3]){
@@ -86,10 +78,9 @@ function conceptPose(r,place,flex=()=>{},wrist=()=>{},originalJaw=null){
   }
   place('Lift crossmember',back,base+8.12);
  }else{
-  const [one,two,three]=spec.kind==='Continuous'?continuousSlides(h,spec.liftMax):[h/3,2*h/3];
+  const [one,two]=[h/3,2*h/3];
   place('First slide',0,one);
   place('Second slide',0,two);
-  if(three!==undefined)place('Third slide',0,three);
   place('Winch',-.35,3.8,0,0,-h/2.6);
  }
  place('Carriage',dx,h);
@@ -110,7 +101,7 @@ function conceptPose(r,place,flex=()=>{},wrist=()=>{},originalJaw=null){
  }else{
   place('Yoke',reach,h+3.24);
   for(const side of [-1,1]){
-   const yaw=r.model==='botty-d'?22*pi/180/.88:.51;
+   const yaw=.51;
    place(side>0?'Jaw R':'Jaw L',reach-2.28,h+3.24,side*1.18,side*(open-.12)*yaw);
    if(!spec.motorJaw)place('Piston rod',reach-2.68,h+3.24,side*(spec.stroke===50?1.44+.86*open:1.35+.46*open),pi/2);
   }

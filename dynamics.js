@@ -4,7 +4,16 @@
 // engine graph out of saved states, replays and WebRTC snapshots.
 const fieldWorlds=new WeakMap();
 const chassisGroup=1,partGroup=2,fixtureGroup=4,flightGroup=8;
-const tileDamping=1-Math.exp(-5.2);
+// The solver applies this rate over the fixed step. Dry friction finishes
+// the slide at low speed without reversing it or damping free flight.
+function stopSlide(p,side){
+ if(!p.vx&&!p.vz&&!p.spin)return;
+ const surface=pieceSurface(p),speed=Math.hypot(p.vx,p.vz);
+ const drag=dt*(side?surface.rollingDry:surface.dry);
+ const keep=speed>drag?1-drag/speed:0;
+ p.vx*=keep;p.vz*=keep;
+ if(side&&Math.abs(p.spin)<.01)p.spin=0;
+}
 const upAxis=new CANNON.Vec3(0,1,0);
 
 // A chassis disc would close off the gap between the intake rollers.
@@ -40,6 +49,17 @@ function chassisShapes(body,r){
  body.yawInv=1/((halfLength*halfLength+halfWidth*halfWidth)/3+offset*offset);
 }
 class FieldNarrowphase extends CANNON.Narrowphase {
+ sphereSphere(si,sj,xi,xj,qi,qj,bi,bj,rsi,rsj,justTest){
+  const hit=super.sphereSphere(si,sj,xi,xj,qi,qj,bi,bj,rsi,rsj,justTest);
+  if(!justTest&&(bi.collisionFilterGroup|bj.collisionFilterGroup)===(chassisGroup|partGroup)){
+   // A pin leaving the roller opening can already overlap the round
+   // bumper when contact resumes. Limit only the penetration correction
+   // to 5 in/s. Restitution and the actual closing velocity still apply.
+   const c=this.result.at(-1),depth=si.radius+sj.radius-xi.distanceTo(xj);
+   if(depth>0)c.a=Math.min(c.a,5/depth);
+  }
+  return hit;
+ }
  boxBox(...args){
   const start=this.result.length,first=this.frictionResult.length;
   const hit=super.boxBox(...args),count=this.result.length-start;
@@ -47,6 +67,9 @@ class FieldNarrowphase extends CANNON.Narrowphase {
   // Enable yaw only for robot contact. A solo driver gets exactly the
   // same motor response and piece interactions as with the disc alone.
   const {bi,bj,ni}=this.result[start];
+  const closing=bi.velocity.dot(ni)-bj.velocity.dot(ni);
+  noteDriveImpact(bi.item,ni.x,ni.z,closing);
+  noteDriveImpact(bj.item,-ni.x,-ni.z,closing);
   for(const b of [bi,bj]){
    b.invInertia.y=b.yawInv;
    b.updateInertiaWorld(true);
@@ -108,7 +131,7 @@ function fieldBody(sim,o,group,shape){
  const body=new CANNON.Body({
   mass:obstacle?0:robot?1:o.stack.length/o.inv,
   fixedRotation:!horizontal,angularFactor:new CANNON.Vec3(0,1,0),
-  linearDamping:0,angularDamping:horizontal?tileDamping:0,
+  linearDamping:0,angularDamping:0,
   collisionFilterGroup:group,
   collisionFilterMask:robot?chassisGroup|partGroup:obstacle?partGroup:
    flying?partGroup|flightGroup:partGroup|chassisGroup|fixtureGroup|flightGroup
@@ -155,7 +178,11 @@ function syncBody(sim,o,group,shape){
  b.aabbNeedsUpdate=true;
  if(group===fixtureGroup)return;
  b.linearFactor.y=free?1:0;
- b.linearDamping=part&&!free?tileDamping:0;
+ if(part){
+  const surface=pieceSurface(o);
+  b.linearDamping=free?0:1-Math.exp(-(side?surface.roll:surface.slide));
+  b.angularDamping=side&&!free?1-Math.exp(-surface.spin):0;
+ }
  // Center the gravity kick on the step. The swept socket test uses
  // bottom height and the velocity at the end of the full interval.
  b.velocity.set(o.vx,free?o.vy+gravity*dt/2:0,o.vz);
@@ -204,13 +231,13 @@ function stepDynamics(s){
    o.spin=clamp(-b.angularVelocity.y,-25,25);
    o.angle+=o.spin*dt;
   }
-  if(!b.linearFactor.y)continue;
+  if(!b.linearFactor.y){stopSlide(o,b.pose==='side');continue}
   const oldY=o.y;
   o.y+=b.position.y-b.previousPosition.y;
   o.vy=b.velocity.y-gravity*dt/2;
   if(o.air)stepDrop(s,o,oldY);
   else if(o.y<=0){
-   o.y=0;tipLanding(o,-o.vy);o.vy=o.vy<-10?-o.vy*.18:0;
+   o.y=0;tipLanding(o,-o.vy);tileRebound(o);
   }
  }
 }

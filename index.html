@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta name="override-build" content="f99005f5ef99aa12a43938dad4f50e058e6d48e4fb034ba30c90f8864b7956c3">
+<meta name="override-build" content="4b979674ba76a07ab92e361475e6e5ba759c589b8e95464881d2f275ecee0596">
 <meta charset="utf-8">
 <meta name="description" content="Practice V5 Override with a keyboard or controller. Choose your robot, play a match, or review your Skills route.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Override • V5 Robotics Simulator</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=4b979674">
 </head>
 <body>
 <svg aria-hidden="true" style="position:absolute;width:0;height:0">
@@ -21,14 +21,14 @@
 <div id="meshStatus" aria-live="polite">Loading Fusion field…</div>
 <div id="home">
 <header><div class="brand"><svg viewBox="0 0 46 37"><path fill="currentColor" d="M0 2h10l12 20L34 2h11L25 35h-7zM15 2h14l-7 12z"/></svg> V5 <span>ROBOTICS SIMULATOR</span></div>
-<div class="right"><button data-act="help" class="tool"><i data-icon="help"></i>How to play</button><button data-act="settings" class="tool"><i data-icon="settings"></i>Settings</button></div></header>
+<div class="right"><button data-act="auton" class="tool" aria-label="Auton planner"><i data-icon="route"></i>Auton planner</button><button data-act="help" class="tool" aria-label="How to play"><i data-icon="help"></i>How to play</button><button data-act="settings" class="tool" aria-label="Settings"><i data-icon="settings"></i>Settings</button></div></header>
 <main>
 <div class="eyebrow"><b></b> 2026 / 27 &nbsp; COMPETITION</div>
 <h1>OVER<span>RIDE</span></h1>
 <nav>
 <button class="robotSwitch" data-act="chooseRobot" aria-haspopup="dialog" title="Choose your robot">
  <svg aria-hidden="true"><use href="#botIcon"/></svg>
- <span><small>YOUR ROBOT</small><strong id="homeModel">938M Classic</strong></span>
+ <span><small>YOUR ROBOT</small><strong id="homeModel">Roller Claw Cascade</strong></span>
  <span class="switchHint"><span>Change</span><svg aria-hidden="true"><use href="#swapIcon"/></svg></span>
 </button>
 <div class="mode-head">SELECT MODE</div>
@@ -38,13 +38,13 @@
 <button class="mode" data-act="test"><i data-icon="test"></i><span>Test<small>Robot controls and drills</small></span><i data-icon="go"></i></button>
 </nav>
 </main>
-<footer><button class="tool padBadge" data-act="controller"><i data-icon="controller"></i><span id="padStatus">VEX V5 / Xbox</span></button><div>UNOFFICIAL SIMULATOR <span>/</span> RULES V2.2 <span>/</span> f99005f5</div><button class="plain" data-act="resetCam"><i data-icon="orbit"></i>Drag to orbit &nbsp; · &nbsp; Scroll to zoom &nbsp; · &nbsp; Reset view</button></footer>
+<footer><button class="tool padBadge" data-act="controller"><i data-icon="controller"></i><span id="padStatus">VEX V5 / Xbox</span></button><div>UNOFFICIAL SIMULATOR <span>/</span> RULES V2.2 <span>/</span> 4b979674</div><button class="plain" data-act="resetCam"><i data-icon="orbit"></i>Drag to orbit &nbsp; · &nbsp; Scroll to zoom &nbsp; · &nbsp; Reset view</button></footer>
 </div>
 <div id="preview" hidden>
 <div class="bar"><button data-act="exit" class="tool"><i data-icon="home"></i>Menu</button><strong id="modeName"></strong><button data-act="cam" class="tool"><i data-icon="orbit"></i>Camera</button></div>
 <div id="previewBottom">
  <button class="robotSwitch" data-act="chooseRobot" aria-haspopup="dialog" title="Choose your robot">
-  <svg aria-hidden="true"><use href="#botIcon"/></svg><strong id="previewModel">938M Classic</strong>
+  <svg aria-hidden="true"><use href="#botIcon"/></svg><strong id="previewModel">Roller Claw Cascade</strong>
   <span class="switchHint"><span>Change</span><svg aria-hidden="true"><use href="#swapIcon"/></svg></span>
  </button>
  <span>Drag to orbit &nbsp; · &nbsp; Scroll to zoom</span>
@@ -60,6 +60,13 @@
 <div id="upNext"></div><div id="tag">YOU</div>
 <div id="status"></div>
 <div id="countdown" role="status" aria-atomic="true" hidden></div>
+<div id="autonBreak" hidden>
+ <div class="breakLabel">Autonomous</div>
+ <strong id="autonAward" role="status" aria-atomic="true"></strong>
+ <div id="awpAwards" role="status" aria-atomic="true" hidden></div>
+ <div>Driver control in <b id="driverIn"></b></div>
+ <div class="breakTrack" aria-hidden="true"><div id="breakProgress"></div></div>
+</div>
 <div id="dock">
 <div id="hands"></div>
 <div id="keys"><span><kbd>WASD</kbd> Drive</span><span><kbd>V</kbd> Reverse</span><span><kbd>E</kbd> Intake</span><span><kbd>I / K</kbd> Lift</span><span><kbd>X</kbd> Score</span><span><kbd>F / R</kbd> Flip pin / cup</span><span><kbd>Q</kbd> Toggle</span><span><kbd class="loadKey">L</kbd> Load</span><span><kbd>B</kbd> Drop</span></div>
@@ -77,7 +84,7 @@
  </div>
  <aside id="testPanel" aria-label="Mechanism controls">
   <div class="row testHead">
-   <div><div class="label">TEST MODE</div><h2 id="testModel">938M Classic</h2></div>
+   <div><div class="label">TEST MODE</div><h2 id="testModel">Roller Claw Cascade</h2></div>
    <button data-act="testReset" title="Reset robot and field">Reset</button>
   </div>
   <div class="driveReadings">
@@ -130,6 +137,7 @@
   </div>
   <div class="row"><span class="label">TEST POSITIONS</span><span class="engineInfo" id="engineInfo"></span></div>
   <div class="testGroup presets">
+   <button data-act="testAuton" title="Drive from the selected auton start. The timer starts on your first input.">Auton practice</button>
    <button id="testTippedPin" data-act="testTippedPin" hidden>Tipped pin</button>
    <button id="testTippedCup" data-act="testTippedCup" hidden>Tipped cup</button>
    <button data-act="testTower">Tower impact</button>
@@ -174,30 +182,36 @@
 </section>
 <dialog id="modal" aria-labelledby="title"></dialog>
 <div id="alert" role="status"></div>
-<script defer src="models.js"></script>
-<script defer src="cannon-es.js"></script>
-<script defer src="nov.js"></script>
-<script defer src="feed.js"></script>
-<script defer src="physics.js"></script>
-<script defer src="community.js"></script>
-<script defer src="fleet.js"></script>
-<script defer src="solids.js"></script>
-<script defer src="rotate.js"></script>
-<script defer src="tipping.js"></script>
-<script defer src="stability.js"></script>
-<script defer src="dynamics.js"></script>
-<script defer src="software.js"></script>
-<script defer src="render.js"></script>
-<script defer src="network.js"></script>
-<script defer src="gamepad.js"></script>
-<script defer src="keyboard.js"></script>
-<script defer src="audio.js"></script>
-<script defer src="selector.js"></script>
-<script defer src="skills.js"></script>
-<script defer src="setup.js"></script>
-<script defer src="replay.js"></script>
-<script defer src="replay-path.js"></script>
-<script defer src="replay-ui.js"></script>
-<script defer src="app.js"></script>
+<script defer src="models.js?v=4b979674"></script>
+<script defer src="cannon-es.js?v=4b979674"></script>
+<script defer src="nov.js?v=4b979674"></script>
+<script defer src="feed.js?v=4b979674"></script>
+<script defer src="physics.js?v=4b979674"></script>
+<script defer src="practice.js?v=4b979674"></script>
+<script defer src="fleet.js?v=4b979674"></script>
+<script defer src="solids.js?v=4b979674"></script>
+<script defer src="tipping.js?v=4b979674"></script>
+<script defer src="stability.js?v=4b979674"></script>
+<script defer src="dynamics.js?v=4b979674"></script>
+<script defer src="software.js?v=4b979674"></script>
+<script defer src="render.js?v=4b979674"></script>
+<script defer src="network.js?v=4b979674"></script>
+<script defer src="gamepad.js?v=4b979674"></script>
+<script defer src="keyboard.js?v=4b979674"></script>
+<script defer src="audio.js?v=4b979674"></script>
+<script defer src="selector.js?v=4b979674"></script>
+<script defer src="skills.js?v=4b979674"></script>
+<script defer src="setup.js?v=4b979674"></script>
+<script defer src="auton-runner.js?v=4b979674"></script>
+<script defer src="auton.js?v=4b979674"></script>
+<script defer src="partner.js?v=4b979674"></script>
+<script defer src="partner-loader.js?v=4b979674"></script>
+<script defer src="partner-defense.js?v=4b979674"></script>
+<script defer src="auton-preview.js?v=4b979674"></script>
+<script defer src="auton-editor.js?v=4b979674"></script>
+<script defer src="replay.js?v=4b979674"></script>
+<script defer src="replay-path.js?v=4b979674"></script>
+<script defer src="replay-ui.js?v=4b979674"></script>
+<script defer src="app.js?v=4b979674"></script>
 </body>
 </html>

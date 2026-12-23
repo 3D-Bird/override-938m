@@ -1,18 +1,15 @@
 'use strict';
-// Everything is synthesized locally. The audio clock keeps the score in time
-// even when a CAD frame takes longer to draw than a simulation step.
 function createRobotAudio(){
  const unit=x=>Math.min(1,Math.max(0,Number(x)||0));
- let ctx,master,music,fx,sounds,motors,previous,hidden=false,failed=false;
- let musicLevel=.24,fxLevel=.55,beatAt=0,step=0,lastHit=-1;
- const beat=60/88,pi2=Math.PI*2,sin=Math.sin;
+ let ctx,master,fx,sounds,motors,previous,hidden=false,failed=false;
+ let fxLevel=.55,warningPlayed=false,lastHit=-1;
+ const pi2=Math.PI*2,sin=Math.sin;
  function gain(parent,level){
   const g=ctx.createGain();g.gain.value=level;g.connect(parent);return g;
  }
- function volumes(m,e){
-  musicLevel=unit(m/100);fxLevel=unit(e/100);
-  if(!music||failed)return;
-  music.gain.setTargetAtTime(musicLevel,ctx.currentTime,.025);
+ function volume(e){
+  fxLevel=unit(e/100);
+  if(!fx||failed)return;
   fx.gain.setTargetAtTime(fxLevel,ctx.currentTime,.025);
  }
  // Make short, reusable instrument samples once, including a few milliseconds
@@ -38,19 +35,14 @@ function createRobotAudio(){
     .5*low+.09*n)*(.75+.13*sin(tooth)+.12*sin(2*tooth));
   },true);
   return {
-   keys:synth(3.7,(t,p)=>{
-    const a=261.626*p+.04*sin(4*p);
-    return (1-decay(t,95))*decay(t,1.37)*(.59*sin(a)+.18*sin(1.003*a)+
-     .12*sin(2*a)+.14*decay(t,5)*sin(3.012*a));
+   buzzer:synth(.55,(t,p)=>{
+    const tone=hz=>sin(hz*p)+.32*sin(3*hz*p)+.16*sin(5*hz*p);
+    return .32*(tone(330)+tone(440))*Math.min(1,t/.008,(.55-t)/.045);
    }),
    mallet:synth(2,(t,p)=>{
     const a=p*523.25;
     return (1-decay(t,180))*decay(t,2.9)*(.8*sin(a)+decay(t,8)*(.14*sin(2*a)+.17*sin(3.96*a)));
    }),
-   bass:synth(1.8,(t,p)=>(1-decay(t,90))*decay(t,2.6)*(.68*sin(82.407*p)+.22*sin(164.814*p)+.1*sin(247.221*p))),
-   kick:synth(.36,(t,p)=>decay(t,13)*sin(51*p+7*(1-decay(t,44)))),
-   brush:synth(.16,(t,p,n,low)=>decay(t,25)*(.5*low+.23*n+.27*sin(183*p))),
-   shaker:synth(.09,(t,p,n,low)=>decay(t,52)*(n-low)),
    drive:gear(122,29),lift:gear(184,18),roller:gear(84,12),
    contact:synth(.18,(t,p,n,low)=>decay(t,30)*(.63*sin(114*p)+.18*sin(383*p)+low)+.34*n*decay(t,84)),
    click:synth(.11,(t,p,n,low)=>decay(t,60)*(.54*sin(505*p)+.17*sin(931*p)+.48*n+.55*low))
@@ -75,7 +67,7 @@ function createRobotAudio(){
     ctx=new Audio();
     const limit=ctx.createDynamicsCompressor();
     limit.threshold.value=-9;limit.knee.value=6;limit.ratio.value=6;limit.connect(ctx.destination);
-    master=gain(limit,hidden?0:1);music=gain(master,musicLevel);fx=gain(master,fxLevel);
+    master=gain(limit,hidden?0:1);fx=gain(master,fxLevel);
     sounds=instruments();
     motors=[sounds.drive,sounds.lift,sounds.roller,sounds.lift,sounds.roller]
      .map(buf=>voice(fx,buf,ctx.currentTime,1,0,0,true));
@@ -84,56 +76,6 @@ function createRobotAudio(){
   }catch{failed=true;ctx?.close?.()?.catch(()=>{})}
  }
 
- // A 32-bar electric piano arrangement. Bass and close upper voices are
- // separated so the bass can move under sustained common tones.
- const chords=[
-  [43,54,57,59,62],[42,52,57,62,66],[35,54,57,61,62],[45,52,54,59,61],
-  [40,55,59,62,66],[38,54,57,61,64],[42,52,57,61,64],[45,52,55,59,62]
- ];
- const form=[0,1,2,3,0,6,4,7, 0,1,2,3,4,6,0,7, 2,6,0,5,4,1,0,7, 0,1,2,3,4,7,5,5];
- // Melody entries are pairs of eighth-note offset and MIDI pitch.
- const melody=[
-  [3,74,5,69,7,71],[2,69,6,66],[1,66,4,69,5,73],[2,71],
-  [3,74,5,78,7,76],[3,73],[0,71,3,69,6,66],[2,64],
-  [1,71,3,74,6,78],[1,76,4,74],[3,73,4,69,7,66],[],
-  [1,67,4,71],[0,69,3,73,6,76],[0,74,6,71],[3,69],
-  [2,66,4,69,7,73],[0,76,4,73],[2,71,5,69],[1,66],
-  [3,67,5,71],[0,69,3,66,6,64],[1,62,5,66],[3,64,7,69],
-  [2,71,5,74,7,78],[2,76,4,74],[3,73,5,69],[0,71],
-  [2,71,5,67],[0,69,4,64],[1,66,3,69,6,74],[]
- ];
- function score(now){
-  if(!musicLevel)return;
-  const eighth=beat/2;
-  if(!beatAt)beatAt=now+.04;
-  if(beatAt<now){
-   const skip=Math.ceil((now-beatAt)/eighth);
-   step=(step+skip)%256;beatAt+=skip*eighth;
-  }
-  while(beatAt<now+.9){
-   const bar=step>>3,k=step%8,chord=chords[form[bar]],line=melody[bar];
-   const at=beatAt+(k%2?.024:0),drums=bar>=4&&bar<30&&bar!==15;
-   if(!k){
-    for(let i=1;i<5;i++)voice(music,sounds.keys,at+.017*i,2**((chord[i]-60)/12),.119-.006*i,(i-2.5)*.24);
-    voice(music,sounds.bass,at,2**((chord[0]-40)/12),.21);
-   }
-   if(k===5&&drums){
-    voice(music,sounds.keys,at,2**((chord[2]-60)/12),.071,-.3);
-    voice(music,sounds.bass,at,2**((chord[0]-40+(bar%2?7:12))/12),.1);
-   }
-   for(let j=0;j<line.length;j+=2)if(line[j]===k){
-    const rate=2**((line[j+1]-72)/12);
-    voice(music,sounds.mallet,at,rate,.104,.19);
-    voice(music,sounds.mallet,at+beat*.75,rate,.023,-.43);
-   }
-   if(drums){
-    if(k===0||k===(bar%2?5:4))voice(music,sounds.kick,at,1,.155);
-    if(k===2||k===6)voice(music,sounds.brush,at+.009,1,.092,-.15);
-    if(k%2)voice(music,sounds.shaker,at,.94+.02*k,k===7?.028:.042,.34);
-   }
-   beatAt+=eighth;step=(step+1)%256;
-  }
- }
  function motor(id,now,rate,level){
   const m=motors[id];
   if(m.level===level&&m.pitch===rate)return;
@@ -192,8 +134,13 @@ function createRobotAudio(){
   if(hidden){hidden=false;master.gain.setTargetAtTime(1,ctx.currentTime,.06)}
   if(ctx.state!=='running')return;
   const now=ctx.currentTime;
-  score(now);
+  // Latch across pauses and repeated network frames. A fresh clock rearms it.
+  if(s.phase!=='drive'||s.time>10)warningPlayed=false;
+  else if(active&&s.mode!=='test'&&s.time>0&&!warningPlayed){
+   warningPlayed=true;
+   if(fxLevel)voice(fx,sounds.buzzer,now,1,.8);
+  }
   if(active&&r&&fxLevel)robot(s,r,now);else idle();
  }
- return {unlock,volumes,update,suspend};
+ return {unlock,volume,update,suspend};
 }

@@ -81,7 +81,7 @@ function drawSkillsPath(canvas,route,time,painter,dpr){
   stroke(ink,4);stroke(color,1.8);
   ctx.fillStyle=color;circle(p,3);ctx.fill();stroke(ink,1.5);
   circle(label,9.5);ctx.fill();stroke(ink,2);
-  ctx.fillStyle=ink;ctx.font='bold 12px "Segoe UI",sans-serif';
+  ctx.fillStyle=ink;ctx.font='bold 12px Ethnocentric,sans-serif';
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(letter,label.x,label.y+.5);
  }
  mark(start,first,'S',mint);mark(finish,last,'F',orange);

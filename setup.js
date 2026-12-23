@@ -24,22 +24,31 @@ function readSpot(p,i,local){
  const free=!!(local&&p.free&&Number.isFinite(p.x)&&Number.isFinite(p.z));
  return {side:p.side,offset:p.offset,turn:Math.round(p.turn),free,x:free?p.x:0,z:free?p.z:0};
 }
-// Support points of the assembled CAD below the top of the perimeter.
-// The corner of a rotated robot can be farther out than its drive circle.
-function hullDepth(r,angle){
- const shape=isConcept(r)?robotSpec(r).hull:isNov(r)?[[-8.23,3.4],[-7.5,6.8],[-6.3,8.13],[7.5,6.8],[9.35,3.81]]:
-  [[-8.44,6.89],[7.5,6.89],[8.23,5.66],[9.36,1.89]];
- const c=Math.cos(angle),h=Math.abs(Math.sin(angle));
- return Math.max(r.rad,...shape.map(([x,z])=>-x*c+z*h));
-}
+// Reflect Red 2's wall controls for a south-side line run without
+// overwriting its saved layout. Free coordinates stay in the field frame.
+const startRail=(r,p)=>r.lineWall===0&&!p.free?0:r.id;
 function spotPose(r,p){
- const i=r.id,turn=p.turn*pi/180,a=startAngles[i]+turn;
+ const i=startRail(r,p),turn=p.turn*pi/180,a=startAngles[i]+turn;
  if(p.free)return {x:clamp(p.x,-wall+hullDepth(r,a),wall-hullDepth(r,a-pi)),
   z:clamp(p.z,-wall+hullDepth(r,a-pi/2),wall-hullDepth(r,a+pi/2)),a};
  const d=wall-hullDepth(r,turn),along=p.side===0?p.offset:p.side*p.offset;
+ if(i!==r.id)return {x:-d,z:-along,a};
  return {x:i<2?(i?d:-d):along,z:i<2?along:i===2?d:-d,a};
 }
-function placeRobots(field,spots){
+function placeRobots(field,spots,steps,partnerPlan){
+ const partner=field.bots[2];
+ if(partner){
+  // Recognize the actual targets so edited copies work like the presets.
+  // Reserve the diagonal for Red 1 and send its partner to the other wall.
+  const line=steps?.some(p=>p.type==='pickup'&&p.x<0&&Math.abs(p.x+p.z)<1);
+  const goal=steps&&field.goals.find(g=>g.c==='R'&&steps.some(p=>p.type==='goal'&&dist(g,p)<1));
+  if(goal&&(line||goal.q===1))partner.lineWall=1-goal.q;
+  else delete partner.lineWall;
+  // Keep the stock Red 1 routine off the line when Red 2 runs it.
+  if(partnerPlan?.steps.some(p=>p.type==='pickup'&&p.x<0&&Math.abs(p.x+p.z)<1))
+   field.bots[0].lineWall=1-partnerPlan.wallId;
+  else delete field.bots[0].lineWall;
+ }
  for(const r of field.bots)Object.assign(r,spotPose(r,spots[r.id]));
 }
 function startConflict(field){
@@ -56,32 +65,57 @@ function startConflict(field){
 }
 function startKey(){return 'override-placement-'+mode}
 function openPositions(resume=false){
- const field=newState(mode,!cfg.auto,matchModels(link));
+ const field=newState(mode,!cfg.auto,practiceModels());
  let saved=matchStarts;
  if(!link&&!saved)try{saved=JSON.parse(localStorage.getItem(startKey()))}catch{}
  const spots=field.bots.map((r,i)=>readSpot(saved?.[i],i,!link));
  staging={field,spots,slot:0,round:++layoutSerial,ready:[],resume};
+ staging.autonOrigin={...spots[0]};
+ if(localPartner()){
+  staging.partnerOrigin={...spots[2]};
+  const plan=partnerForMatch();
+  staging.initialPartner=plan;
+  if(resume&&plan?.spot)staging.partnerStart=JSON.stringify(plan.spot);
+ }
+ const route=autonForMatch();
+ staging.initialRoute=route;
+ if(route&&!resume)spots[0]={...route.spot};
  showPositions();sendPositions();
 }
 function applyPositions(field){
  const spots=field.bots.map((r,i)=>readSpot(matchStarts?.[i],i,!link));
- placeRobots(field,spots);
+ placeRobots(field,spots,autonForMatch()?.steps,partnerForMatch());
  // The driver may have switched CAD models since the last run.
  if(startConflict(field))placeRobots(field,field.bots.map(r=>defaultSpot(r.id)));
 }
 function confirmPositions(){
  if(!staging||guest||startConflict(staging.field))return;
  matchStarts=staging.spots.map(p=>({...p}));
- if(!link)try{localStorage.setItem(startKey(),JSON.stringify(matchStarts))}catch{}
+ if(!link)try{
+  const saved=matchStarts.slice();
+  if(staging.partnerPlan?.spot)saved[2]=staging.partnerOrigin;
+  localStorage.setItem(startKey(),JSON.stringify(saved));
+ }catch{}
  staging=null;
  start();
 }
 function backFromPositions(){
  if(!staging||guest)return;
- const {resume,round,spots}=staging;
+ const {resume,round,spots,initialRoute,autonOrigin,field,initialPartner,partnerPlan,partnerOrigin}=staging;
  staging=null;
- if(resume)return pause();
+ if(resume){
+  // Back cancels placement edits. A separately saved change to the
+  // selected route still needs its matching start on the next restart.
+  const route=autonForMatch();
+  if(matchStarts&&(initialRoute?.id!==route?.id||
+     route&&!sameAutonStart(field.bots[0],initialRoute.spot,route.spot)))
+   matchStarts[0]={...(route?.spot||autonOrigin)};
+  if(matchStarts&&JSON.stringify(initialPartner?.spot)!==JSON.stringify(partnerPlan?.spot))
+   matchStarts[2]={...(partnerPlan?.spot||partnerOrigin)};
+  return pause();
+ }
  matchStarts=spots.map(p=>({...p}));
+ if(partnerPlan?.spot)matchStarts[2]={...partnerOrigin};
  if(link){
   for(let i=1;i<4;i++)if(states[i]==='open')link.send(i,{kind:'layoutBack',round});
  }
@@ -149,9 +183,9 @@ function startMarkers(){
  const {field,slot,spots}=staging;
  let svg='';
  if(!spots[slot].free){
-  const a=maxWallOffset(slot);
+  const rail=startRail(field.bots[slot],spots[slot]),a=maxWallOffset(rail);
   for(const [start,end] of [[-a,-outerStart],[-centerReach,centerReach],[outerStart,a]])
-   svg+='<path d="M-73.5 '+start+'V'+end+'" transform="rotate('+startAngles[slot]*180/pi+')" stroke="#67efce" stroke-width="3" stroke-linecap="round"/>';
+   svg+='<path d="M-73.5 '+start+'V'+end+'" transform="rotate('+startAngles[rail]*180/pi+')" stroke="#67efce" stroke-width="3" stroke-linecap="round"/>';
  }
  for(const r of field.bots){
   const active=r.id===slot,fill=r.c==='R'?'#db414d':'#2677d8';
@@ -161,7 +195,8 @@ function startMarkers(){
   for(const z of [-5.8,5.8])svg+='<path d="M-6 '+z+'h12" stroke="#96a5b3" stroke-width="1.2" stroke-dasharray="3 1.5"/>';
   svg+='<rect x="-5.9" y="-4.5" width="11.8" height="9" rx="1.3" fill="'+fill+'"/><path d="M8 -3L12 0 8 3Z" fill="'+(active?'#ffaf57':'#dce7f3')+'"/></g>';
   if(active&&editableSpot())svg+='<g data-spin="true" transform="rotate('+r.a*180/pi+') translate(12.6 0)" style="cursor:crosshair"><circle r="2.15" fill="#ff923d" stroke="#ffecd3" stroke-width=".62"/><circle r="4.5" fill="transparent"/></g>';
-  svg+='<text y="1.7" text-anchor="middle" font-family="Segoe UI, sans-serif" font-weight="800" font-size="4.9" fill="white">'+r.c+(r.id<2?1:2)+'</text></g>';
+  const team=opponent(r.id),name=team||r.c+(r.id<2?1:2);
+  svg+='<text y="1.7" text-anchor="middle" font-family="Ethnocentric, sans-serif" font-weight="800" font-size="'+(team?4.2:4.9)+'" fill="white">'+name+'</text></g>';
  }
  return svg;
 }
@@ -172,10 +207,11 @@ function showPositions(){
  show('placement',mode==='skills'?'Skills setup':mode+' setup',`
   <div class="placementGrid">
    <div class="placementField">
-    <svg id="startMap" viewBox="-78 -78 156 156" role="img" aria-label="Top view of the field. Choose a robot and drag to set its start.">${startMap(field)}<g id="startMarkers"></g></svg>
-    <div class="fieldKey"><span><i></i>Front</span><span id="startRailKey"><i></i>Start area</span><span>12 × 12 ft</span></div>
+    <svg id="startMap" viewBox="-78 -78 156 156" role="img" aria-label="Top view of the field. Choose a robot and drag to set its start.">${startMap(field)}<g id="startGuard"></g><g id="startMarkers"></g></svg>
+    <div class="fieldKey"><span><i></i>Front</span><span id="startRailKey"><i></i>Start area</span><span id="startGuardLabel">12 × 12 ft</span></div>
    </div>
    <div class="placementTools">
+    ${autonPicker()}${partnerControls(true)}
     <div class="startSeats">${seats}</div>
     <div class="spotTitle"><strong id="spotName"></strong><button data-act="spot-reset" id="spotReset">Reset</button></div>
     <p id="spotNote"></p>
@@ -201,6 +237,7 @@ function showPositions(){
    <span id="spotStatus" role="status"></span>
    <button class="primary" id="spotGo" data-act="${guest?'spot-ready':link?'start':'bots'}"></button>
   </div>`,guest?null:'spot-back');
+ connectAutonPicker();connectPartner();
  const map=$('startMap');
  let held=false,pivot=null;
  function move(e,first){
@@ -215,15 +252,15 @@ function showPositions(){
    if(hit&&(!guest||hit.id===staging.slot)){staging.slot=hit.id;refreshPositions();return}
   }
   if(!editableSpot())return;
-  const i=staging.slot,p=staging.spots[i];
+  const i=staging.slot,p=staging.spots[i],rail=startRail(staging.field.bots[i],p);
   if(pivot){
    if(dist(pivot,{x,z})<3)return;
-   p.turn=rotationDegrees((Math.atan2(z-pivot.z,x-pivot.x)-startAngles[i])*180/pi);
+   p.turn=rotationDegrees((Math.atan2(z-pivot.z,x-pivot.x)-startAngles[rail])*180/pi);
   }else if(p.free){p.x=Math.round(x*4)/4;p.z=Math.round(z*4)/4}
   else{
-   const t=Math.round((i<2?z:x)*4)/4;
+   const t=Math.round((i!==rail?-z:i<2?z:x)*4)/4;
    p.side=Math.abs(t)<(centerReach+outerStart)/2?0:Math.sign(t);
-   p.offset=p.side===0?clamp(t,-centerReach,centerReach):clamp(Math.abs(t),outerStart,maxWallOffset(i));
+   p.offset=p.side===0?clamp(t,-centerReach,centerReach):clamp(Math.abs(t),outerStart,maxWallOffset(rail));
   }
   changeSpot();
  }
@@ -253,27 +290,30 @@ function changeSpot(){
  refreshPositions();sendPositions();
 }
 function refreshPositions(){
+ syncPartnerStart(staging);
  const {field,spots,slot:i,ready}=staging,p=spots[i],r=field.bots[i];
- placeRobots(field,spots);
+ const route=autonForMatch();
+ placeRobots(field,spots,route?.steps,staging.partnerPlan);
+ const rail=startRail(r,p);
  if(p.free){p.x=r.x;p.z=r.z}
  const edit=editableSpot(),conflict=startConflict(field);
  const active=(id,b)=>$(id).setAttribute('aria-pressed',String(b));
  for(const b of field.bots){
   active('spotSeat'+b.id,b.id===i);
   const who=guest?b.id===i?'You':'':!b.id?'You':states[b.id]==='open'?ready[b.id]?'Ready':'Guest':'Bot';
-  $('seatState'+b.id).textContent=who;
+  $('seatState'+b.id).textContent=opponent(b.id)||who;
  }
  $('startMarkers').innerHTML=startMarkers();
- $('spotName').textContent=robotName(r.model);
+ $('spotName').textContent=opponent(i)?opponent(i)+' · '+rivalModelName(r.model):robotName(r.model);
  $('spotNote').textContent=!edit?'This driver controls their own start.':p.free?
-  'Drag the robot anywhere for practice. Drag the orange dot to rotate.':startWalls[i]+' wall. Drag the robot along a green section and the orange dot to rotate.';
+  'Drag the robot anywhere for practice. Drag the orange dot to rotate.':startWalls[rail]+' wall. Drag the robot along a green section and the orange dot to rotate.';
  if(!link){active('spotFree',p.free);active('spotWall',!p.free)}
- $('spotMinus').textContent=i<2?'Upper':'Left';$('spotPlus').textContent=i<2?'Lower':'Right';
+ $('spotMinus').textContent=i!==rail?'Lower':i<2?'Upper':'Left';$('spotPlus').textContent=i!==rail?'Upper':i<2?'Lower':'Right';
  active('spotMinus',p.side<0);active('spotCenter',p.side===0);active('spotPlus',p.side>0);
  $('spotRails').hidden=$('startRailKey').hidden=p.free;
  $('spotXRow').hidden=$('spotZRow').hidden=!p.free;
  $('spotAlong').min=p.side===0?-centerReach:outerStart;
- $('spotAlong').max=p.side===0?centerReach:maxWallOffset(i);
+ $('spotAlong').max=p.side===0?centerReach:maxWallOffset(rail);
  $('spotTurn').value=p.turn;
  if(document.activeElement!==$('spotDegrees'))$('spotDegrees').value=p.turn;
  for(const [id,value] of [['spotX',r.x],['spotZ',r.z],['spotAlong',p.offset]]){
@@ -284,6 +324,12 @@ function refreshPositions(){
  $('spotStatus').textContent=conflict||(guest?(ready[i]?'Waiting for host':'Adjust your start before kickoff.'):
   link?'Guests set their own starts.':mode==='skills'?loadPlan.skills.rows.length+' match loads':cfg.auto?'15 s autonomous':'Driver control');
  $('spotStatus').className=conflict?'R':'';
+ if(!conflict&&route&&!sameAutonStart(field.bots[0],spots[0],route.spot))
+  $('spotStatus').textContent='Custom start. Reset Red 1 to restore the route start.';
+ if(!conflict&&staging.partnerPlan?.spot&&!sameAutonStart(field.bots[2],spots[2],staging.partnerPlan.spot))
+  $('spotStatus').textContent='Custom start. Reset Red 2 to restore its route start.';
+ if(!conflict&&staging.partnerPlan?.shared)
+  $('spotStatus').textContent='Red 1 and Red 2 target the same pickup.';
  $('spotGo').textContent=guest?ready[i]?'Ready ✓':'Ready':staging.resume?'Restart':mode==='skills'?'Start Skills':'Start match';
  $('spotGo').disabled=!!conflict;
 }
@@ -297,9 +343,18 @@ function spotAction(key){
   staging.ready[i]=!staging.ready[i];
   refreshPositions();sendPositions();return;
  }
- if(key==='reset')spots[i]=defaultSpot(i);
- if(key==='free'&&!link&&!p.free)Object.assign(p,{free:true,x:field.bots[i].x,z:field.bots[i].z});
- if(key==='wall')p.free=false;
+ if(key==='reset'){
+  const plan=i===0?autonForMatch():i===2?staging.partnerPlan:null;
+  spots[i]=plan?.spot?{...plan.spot}:defaultSpot(i);
+ }
+ if(key==='free'&&!link&&!p.free){
+  const r=field.bots[i];
+  Object.assign(p,{free:true,x:r.x,z:r.z,turn:rotationDegrees((r.a-startAngles[i])*180/pi)});
+ }
+ if(key==='wall'&&p.free){
+  p.free=false;
+  if(startRail(field.bots[i],p)!==i)p.turn=rotationDegrees(p.turn-90);
+ }
  if(key==='center'){p.side=0;p.offset=0}
  if(key==='minus'||key==='plus'){
   if(p.side===0)p.offset=36;

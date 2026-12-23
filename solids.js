@@ -3,16 +3,13 @@
 // library, network requests or texture files. Coordinates are local to a
 // rigid moving group. A circle is a regular polygon with 8 to 20 sides.
 function conceptSolids(id,key,detail=true){
- if(id==='liu-wrist'){
-  const group=rotatorSolids(key,detail);
-  if(group)return group;
- }
+
  const solids=[],spec=conceptSpecs[id],accent=spec.accent,base=spec.base||id;
  const air=base==='dr4b-air',dr=spec.kind?spec.kind==='DR4B':base.startsWith('dr4b'),claw=base==='clawscade',banshee=base==='banshee',sides=[-1,1];
  const community=!!spec.community,floor=community?spec.floor:banshee||air;
  const through=id==='banshee'||id==='dr4b-air';
- const mirrored=id==='team1509',inno=id==='ak-inno',lobster=id==='botty-d',flex=id==='botty-c';
- const continuous=id==='platt1',powered=id==='gears',prototype=id==='proto929',chain=id==='shree55';
+ const mirrored=false,inno=false,lobster=false,flex=false;
+ const continuous=false,powered=false,prototype=false,chain=false;
  const alloy=0xd0d8e1,steel=0x92a3b8,bright=0xf5f6f2,black=0x202939,graphite=0x354155,tyre=0x111924;
  const crimson=0xe04046,gold=0xffb942,green=0x2aa075,pink=0xffacbd,bolt=0x758192;
  const rail=mirrored?0x363940:continuous?0x274976:inno||powered?black:flex?0x6437a3:lobster?alloy:air?0x4c5063:alloy;

@@ -17,7 +17,7 @@ const paths={
 };
 function icons(){for(let i of document.querySelectorAll('i[data-icon]'))i.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[i.dataset.icon]+'"/></svg>'}
 icons();
-let cfg={tank:false,auto:true,top:false,hd:true,music:24,effects:55},relay=null;
+let cfg={tank:false,auto:true,top:false,hd:true,effects:55},relay=null;
 try{Object.assign(cfg,JSON.parse(localStorage.getItem('v5override')||'{}'))}catch{}
 cfg.bindings=validKeys(cfg.bindings);
 const cameraNames=['Seated','Overhead','Angled'];
@@ -25,12 +25,19 @@ const cameraNames=['Seated','Overhead','Angled'];
 if(![0,1,2].includes(cfg.camera))cfg.camera=cfg.top?1:0;
 syncRobotLabels();
 const sound=createRobotAudio();
-sound.volumes(cfg.music,cfg.effects);
+sound.volume(cfg.effects);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)sound.suspend()});
 let s=newState('2v2',false,matchModels()),playing=false,mode='1v1',player=0,link=null,guest=false,states={},inputs={},keys={},lastInput={},pending=false,activePanel='',match=0;
 let az,el,magnify,drag=null,dirty=true,clock=0,view,cameraMode=0,seat=null;
 let followBot=true,testArea;
 const label=i=>['Red 1','Blue 1','Red 2','Blue 2'][i];
+$('game').insertAdjacentHTML?.('afterbegin',[1,2,3].map(i=>'<div id="rivalTag'+i+'" class="rivalTag" hidden></div>').join(''));
+function placeTag(r,tag,w,h,dpr){
+ const top=chassisPoint(r,0,robotHeight(r.lift,r),0);
+ const p=painter.project(top.x,top.y+2,top.z);
+ tag.hidden=p[3]<=0||Math.abs(p[2])>1||p[0]<0||p[0]>w||p[1]<0||p[1]>h;
+ tag.style.left=p[0]/dpr+'px';tag.style.top=p[1]/dpr+'px';
+}
 function gameCamera(choice){
  cameraMode=choice;seat=null;az=0;el=choice===1?pi/2:1.03;
  if(choice===0){
@@ -106,10 +113,13 @@ function drawScene(){
  }
  painter.render(s,view,playing?player:-1);
  if(playing&&s.mode!=='test'){
-  const r=s.bots[player],top=chassisPoint(r,0,robotHeight(r.lift,r),0);
-  const p=painter.project(top.x,top.y+2,top.z);
-  $('tag').hidden=p[3]<=0||Math.abs(p[2])>1||p[0]<0||p[0]>w||p[1]<0||p[1]>h;
-  $('tag').style.left=p[0]/dpr+'px';$('tag').style.top=p[1]/dpr+'px';
+  placeTag(s.bots[player],$('tag'),w,h,dpr);
+  if(!link)for(const r of s.bots)if(r.profile)placeTag(r,$('rivalTag'+r.id),w,h,dpr);
+  if(!link&&s.bots[2]){
+   const bot=s.bots[2],tag=$('rivalTag2'),text=partnerTagText(s,bot);
+   if(tag.textContent!==text)tag.textContent=text;
+   if(text)placeTag(bot,tag,w,h,dpr);else tag.hidden=true;
+  }
  }
  dirty=false;
 }
@@ -123,27 +133,27 @@ function dismiss(){clearChoice();modal.close();activePanel='';resetKeys();padInp
 function btn(act,txt,primary=false){return '<button class="'+(primary?'primary':'wide')+'" data-act="'+act+'">'+txt+(primary?'':'<i data-icon="go"></i>')+'</button>'}
 function error(msg){if($('error'))$('error').textContent=msg}
 function soundRows(){
- return '<div class="soundMix">'+['music','effects'].map(k=>
-  '<label for="'+k+'"><span>'+(k==='music'?'Music':'Robot sounds')+'</span>'+
-  '<input type="range" min="0" max="100" step="1" id="'+k+'"><output id="'+k+'Level" for="'+k+'"></output></label>').join('')+'</div>';
+ return '<div class="soundMix"><label for="effects"><span>Effects</span>'+
+  '<input type="range" min="0" max="100" step="1" id="effects"><output id="effectsLevel" for="effects"></output></label></div>';
 }
 function connectSoundRows(){
- function preview(){
-  for(const k of ['music','effects'])$(k+'Level').textContent=+$(k).value?$(k).value+'%':'Off';
-  sound.volumes(+$('music').value,+$('effects').value);
- }
- for(const k of ['music','effects']){$(k).value=cfg[k];$(k).oninput=preview}
- preview();
+ const slider=$('effects');
+ slider.value=cfg.effects;
+ slider.oninput=()=>{
+  $('effectsLevel').textContent=+slider.value?slider.value+'%':'Off';
+  sound.volume(+slider.value);
+ };
+ slider.oninput();
 }
 function savePreferences(){
- for(const k of ['music','effects'])cfg[k]=+$(k).value;
- sound.volumes(cfg.music,cfg.effects);
+ cfg.effects=+$('effects').value;
+ sound.volume(cfg.effects);
  try{localStorage.setItem('v5override',JSON.stringify(cfg))}catch{}
 }
 let suspendedSettings=null;
 function openKeyboard(){
  if(activePanel==='settings'){
-  const fields=['tank','top','auto','hd','music','effects','url','username','password'];
+  const fields=['tank','top','auto','hd','effects','url','username','password'];
   suspendedSettings=fields.map(k=>{
    const prop=$(k).type==='checkbox'?'checked':'value';
    return [k,prop,$(k)[prop]];
@@ -170,12 +180,12 @@ function settings(){
  if(suspendedSettings){
   for(const [id,key,value] of suspendedSettings)$(id)[key]=value;
   suspendedSettings=null;
-  $('music').oninput();
+  $('effects').oninput();
  }
 }
 function novGuide(){
  return `
- <span class="label">938M NOV · PRELOAD</span>
+ <span class="label">938M · PRELOAD</span>
  <p>Your pin starts in the flipper. With the claw empty, <b>${keyText('x')}</b> or controller X opens the jaws and flips the staged pin through them. Use <b>Y</b> or <b>${keyText('f')}</b> to flip it without changing the claw opening. The flipper returns to the intake position automatically.</p>
  <p>The 12-tooth lift gear turns at ${novLiftInputRpm} rpm and drives an 84-tooth gear. The claw moves fastest halfway up.</p>
  <span class="label">REAR INTAKE AND FLIPPER</span>
@@ -186,7 +196,7 @@ function novGuide(){
  <p>Slow down and center an upright cup, pin or intact stack between the rollers. Hold <b>RT</b> or <b>${keyText('e')}</b> until the claw grips it. Use <b>RB</b> to eject. The robot can carry one cup and one pin, including a staged pin.</p>
  <p>On the keyboard, press <b>${keyText('r')}</b> to flip the cup and <b>${keyText('l')}</b> to load at your corner.</p>
  <span class="label">WALL TOGGLE</span>
- <p>Aim the rear of NOV at the middle of the wall bar. Pull the left stick back or hold <b>${keyText('v')}</b> to ram it. Each hit turns the bar one step in reverse, from yellow to blue to red and back to yellow. Drive forward at least 2 inches before another hit. Try <b>Test</b> → <b>Wall toggle</b>.</p>
+ <p>Aim the rear of 938M at the middle of the wall bar. Pull the left stick back or hold <b>${keyText('v')}</b> to ram it. Each hit turns the bar one step. On red walls the order is yellow → blue → red → yellow. On blue walls it’s yellow → red → blue → yellow. Drive forward at least 2 inches before another hit. Try <b>Test</b> → <b>Wall toggle</b>.</p>
  <span class="label">TRY THE FLIPPER</span>
  <p>Choose <b>Test</b>, then <b>Pin into cup</b> or <b>Pin onto goal</b>. Both start with a tipped pin behind you. Hold the rear intake, wait for the pin to reach the flipper, then flip.</p>`;
 }
@@ -199,8 +209,7 @@ function modelGuide(id){
   'dr4b-roller':`The double reverse four-bar moves the 938M roller claw slightly forward in the middle of its travel. Lower it and hold <b>${keyText('e')}</b> or <b>RT</b> to take an upright pin, cup or stack. Use <b>RB</b> to eject.`
  };
  return `<span class="label">${robotName(id)} · PICKUP</span>
- <p>${communityBots[id]?communityInstructions(id):pickup[id]}</p>
- ${communityBots[id]?communityCredit(id):''}
+ <p>${pickup[id]}</p>
  ${jawOnly({model:id})?'':'<p>Slow down before contact and keep the piece centered until the intake seats it. A fast or glancing hit can tip a stack or push it aside.</p>'}
  ${hasThroughIntake({model:id})?'<p>Release the intake to pause a transfer. Hold <b>'+keyText('g')+'</b> or <b>RB</b> to run it backward, or tap <b>B</b> on the controller to return the piece. Lift once the front claw has the load. At a match loader, line up the rear with the raised chute for an automatic feed.</p><p>Try <b>Tipped pin</b>, <b>Tipped cup</b> or <b>Upright stack</b> in Test.</p>':hasFloorFeed({model:id})?'<p>Try <b>Tipped pin</b> or <b>Tipped cup</b> in Test. Keep the intake running until the piece stands upright.</p>':''}
  <p>You start with a pin. Use <b>${keyText('f')}</b> to flip a pin, <b>${keyText('r')}</b> to flip a cup and <b>${keyText('l')}</b> to load at the corner. Release the intake between pickups.</p>
@@ -216,6 +225,17 @@ function help(){
  <p>Follow the orange marker. Use <b>${driveLabel()}</b> or <b>${driveLabel('Alt')}</b> to drive. Hold <b>${keyText('shift')}</b> for precision. Arcade steering uses ${keyPair('w','s')} for throttle and ${keyPair('a','d')} to turn. Change keys in Settings or the pause menu.</p>
  <p>Drag to look around from your alliance station and scroll to zoom. Press <b>${keyText('c')}</b> or Xbox <b>View</b> to cycle through seated, overhead and angled views.</p>
  <details><summary>VEX V5 &amp; Xbox controls</summary>${padGuide()}</details>
+ <details><summary>Auton planner</summary>
+ <p>Select a robot first. Open the planner from the main menu or local match setup. Choose a preset or click the field to place numbered steps. Drive targets the robot center. Pick up and Score on goal target the object itself. Add drive points to steer around obstacles.</p>
+ <p>Intake stays on until you add an Off step. To run the lift while driving, check Continue while lifting. More includes claw, flip, release and wall toggle actions. The toggle needs a close approach to the middle of the wall.</p>
+ <p>Test run shows where the robot travels in 15 seconds. Select Use in matches to run as Red 1 in local 1v1 and 2v2. Choose Simulator auto to restore the original behavior. Each robot has its own saved routes.</p>
+ <p><b>1+3 line pins</b> starts on the west wall. The mirrored route starts on the south wall. Both score the preload, claim the nearby toggle and stack the two yellow pairs on that goal. Only 938M flips the preload directly onto the goal.</p>
+ <p>To drive your own route, open Test and choose <b>Auton practice</b>. The timer starts with your first input.</p>
+ </details>
+ <details><summary>2v2 bot partner</summary>
+ <p>In a local 2v2 match, choose Red 2’s autonomous route and driver strategy independently. The Roller Claw Cascade partner runs presets or saved Roller Claw Cascade routes from the opposite wall. Check both routes in the planner before the match.</p>
+ <p>Stack from matchloader uses the shared red supply. Defend toggle protects your chosen wall all match. Defend opponents blocks opposing scorers, then returns to guard the toggle when the driver clock reaches 0:45.</p>
+ </details>
  <span class="label">LIFT AND SCORING</span>
  <p>Raise and lower the lift with <b>LB / LT</b> or <b>${keyPair('i','k')}</b>.${bands?'':(useAirJaws(id)?` Tap <b>${keyPair('o','p')}</b> or <b>D-pad up / down</b> to fully open or close the pneumatic claw.`:` Open and close the claw with <b>D-pad up / down</b> or <b>${keyPair('o','p')}</b>.`)}</p>
  <p>Hold both lift keys <b>${keyText('i')} + ${keyText('k')}</b> to release and lower. Use <b>${keyText('eject')}</b> to eject. ${clawGuide(id)}</p>
@@ -227,7 +247,7 @@ function help(){
  ${nov?novGuide():id!=='classic'?modelGuide(id):`<span class="label">GROUND PICKUP</span>
  <p>Lower the lift, slow down and center the piece between the rollers. Hold <b>${keyText('e')}</b> or <b>RT</b> until the empty claw grips an upright pin or a whole cup-and-pin stack. You can also close the claw around a centered stack. A hard bump can topple a cup or separate a stack. Pieces lying on their sides cannot be picked up.</p>
  <p>For a single cup, reverse while intaking with <b>${keyText('v')} + ${keyText('e')}</b> or <b>left stick back + RT</b>. Release the intake after each pickup.</p>
- <span class="label">TEST THE 938M</span>
+ <span class="label">TEST THE ROLLER CLAW CASCADE</span>
  <p>Choose <b>Braking at full lift</b>. Accelerate straight to 360 rpm, then pull the left stick fully back or hold <b>${keyText('v')}</b>. The robot rocks forward and settles. Compare the peak tilt with the lift lowered. Ease off the throttle before reversing to stay level.</p>
  <p>In <b>Goal fit</b>, practice aligning the red cutout under the claw with the goal. In <b>Upright stack</b>, the preload is already on the goal. You can grip and release the pair together.</p>
  <p>Choose <b>Test</b> for untimed driving. <b>Loose cup</b> lines up the pickup. Select <b>Intake</b> and hold <b>${keyText('v')}</b> to back away. Use <b>Eject</b> to release. Lift travel measures the carriage movement. Overall height measures from the bottom of the drivetrain to the highest point of the lift, up to 50 inches.</p>
@@ -235,7 +255,7 @@ function help(){
  <span class="label">STACK</span>
  <p>You start with one pin. Flip your pin with <b>${keyText('f')}</b> or cup with <b>${keyText('r')}</b>. Press <b>${keyText('l')}</b> at your corner to load.</p>`}
  <span class="label">SCORE</span>
- <p>Visible red and blue halves earn 5 each. Gray sockets hide halves. ${nov?'Ram the wall bar with the rear of NOV':`Use <b>${keyText('q')}</b> near a wall toggle`} to claim its quadrant’s yellow halves for 10 each. Finish in the diamond for 8 per robot. A midfield majority owns center yellows. In matches the center locks for the last 10 seconds.</p>
+ <p>Visible red and blue halves earn 5 each. Gray sockets hide halves. ${nov?'Ram the wall bar with the rear of 938M':`Use <b>${keyText('q')}</b> near a wall toggle`} to claim its quadrant’s yellow halves for 10 each. Finish in the diamond for 8 per robot. A midfield majority owns center yellows. In matches the center locks for the last 10 seconds.</p>
  <p>Driving Skills lasts 60 seconds. Match each color to its quadrant, including the toggles. Both colors count at center. Press <b>Esc</b> to pause or leave. Online play continues while you read.</p>
  <details><summary>Skills replays and paths</summary>
  <p>Open <b>Skills → Replays</b> for the last five runs finished in this browser. To save a shorter run, pause and choose <b>Finish Skills now</b>. Restarting or leaving discards that attempt.</p>
@@ -243,14 +263,104 @@ function help(){
  <p><b>Keyboard</b> &nbsp; Space plays or pauses. ← / → seek one second, or five with Shift. P toggles the path, C changes the camera and Esc goes back.</p>
  <p><b>Controller</b> &nbsp; A plays or pauses. D-pad left / right seeks. X toggles the path, Y changes speed, View changes the camera and B goes back.</p></details>
  <details><summary>Simulation limits</summary><p>${selectorModels[id].cad?'The robot and field use Fusion geometry.':'The field uses Fusion geometry. This low-poly robot has estimated dimensions and mechanism travel.'}
- ${nov?'NOV uses 4 in wheels and 36 to 84 tooth gearing. A 600 rpm cartridge gives about 257 rpm at the wheels. The rear ram needs an impact of at least 13.5 in/s.':id==='classic'?'The drivetrain models 3.25 in wheels at 360 rpm.':''} Acceleration, gripping and collisions are simulated. Bots drive autonomous. Scores are practice estimates without referee calls or tournament ranking.</p></details>
+ ${nov?'938M uses 4 in wheels and 36 to 84 tooth gearing. A 600 rpm cartridge gives about 257 rpm at the wheels. The rear ram needs an impact of at least 13.5 in/s.':id==='classic'?'The drivetrain models 3.25 in wheels at 360 rpm.':''} Acceleration, gripping and collisions are simulated. Bots drive autonomous. Scores are practice estimates without referee calls or tournament ranking.</p></details>
  `+btn('close','Got it',true));
+}
+// Local Blue seats have separate preferences for head-to-head and alliance play.
+// Keep them out of the online roster, including when a guest disconnects.
+const rivalChoices=['Standard',...Object.keys(practiceTeams)];
+function rivalModelName(id){
+ return robotName(id);
+}
+const rivals={'1v1':{1:'Standard'},'2v2':{1:'Standard',3:'Standard'}};
+try{
+ const saved=JSON.parse(localStorage.getItem('override-opponents'));
+ for(const [format,seats] of Object.entries(rivals)){
+  for(const id of Object.keys(seats)){
+   const choice=saved?.[format]?.[id];
+   if(rivalChoices.includes(choice)&&!Object.values(seats).includes(choice))seats[id]=choice;
+  }
+ }
+}catch{}
+function opponent(id){
+ const team=!link&&rivals[mode]?.[id];
+ return team&&team!=='Standard'?team:'';
+}
+function practiceModels(){
+ const models=matchModels(link);
+ for(const id of [1,3]){
+  const team=opponent(id);
+  if(team)models[id]=practiceProfile(team).model;
+ }
+ return models;
+}
+function rivalRow(id){
+ return `<div class="rivalRow">
+  <div class="rivalButtons" role="group" aria-label="${label(id)} opponent">
+   <b>${label(id)}</b>
+   ${rivalChoices.map(team=>`<button id="rival-${id}-${team}" data-act="rival-${id}-${team}">${team}</button>`).join('')}
+  </div>
+  <div class="rivalTactic" id="tactic-${id}" aria-live="polite"></div>
+ </div>`;
+}
+function refreshRivals(){
+ const seats=rivals[mode];
+ for(const [id,choice] of Object.entries(seats)){
+  for(const team of rivalChoices){
+   const button=$('rival-'+id+'-'+team);
+   button.setAttribute('aria-pressed',String(choice===team));
+   const swap=team!=='Standard'&&team===seats[id==='1'?3:1];
+   button.title=team==='Standard'?'Roller Claw Cascade':practiceProfile(team).name+(swap?' · Swap starting walls':'');
+  }
+  const profile=opponent(id)&&practiceProfile(choice);
+  $('tactic-'+id).innerHTML=profile?
+   '<strong>'+safe(profile.name)+' · '+safe(rivalModelName(profile.model))+'</strong> '+safe(profile.style):
+   '<strong>Roller Claw Cascade</strong> Scores nearby pieces and claims its home toggle.';
+ }
+}
+function pickRival(action){
+ const seats=rivals[mode];
+ if(link||activePanel!=='choose'||!seats)return;
+ if(action==='rival-pair'&&mode==='2v2'){
+  seats[1]='938X';seats[3]='938Z';
+ }else{
+  const [,id,team]=action.split('-');
+  if(!Object.hasOwn(seats,id)||!rivalChoices.includes(team))return;
+  // Move a team to the other starting wall by swapping seats.
+  const other=id==='1'?3:1;
+  if(team!=='Standard'&&seats[other]===team)seats[other]=seats[id];
+  seats[id]=team;
+ }
+ try{localStorage.setItem('override-opponents',JSON.stringify(rivals))}catch{}
+ refreshRivals();
+ s=newState(mode,!cfg.auto,practiceModels());dirty=true;
+}
+function rivalSummary(){
+ if(link)return '';
+ const teams=s.bots.filter(r=>r.profile).map(r=>label(r.id)+' · '+safe(r.profile));
+ const mate=s.bots[2];
+ const summary=mate?.partnerStrategy?'<p class="partnerRecap">Red 2 · '+safe(mate.partnerAuton||(cfg.auto?'Simulator auto':'Auton off'))+' · '+partnerStrategies[mate.partnerStrategy]+'</p>':'';
+ return summary+(teams.length?'<p class="rivalSummary">'+teams.join(' &nbsp; / &nbsp; ')+'</p>':'');
 }
 function choose(v){
  mode=v;
  if(v==='skills')return skillsSetup();
- show('choose',v+(v==='1v1'?' practice':' alliance match'),
- '<p>'+robotName()+' · '+(cfg.auto?'15 seconds of autonomous driving, then 1:45 of driver control.':'Driver practice lasts 1:45.')+' Set match loads and starting positions when you host or play against bots.</p>'+btn('host','Host online',true)+btn('join','Join online')+btn('matchLoads','Play against bots'));
+ show('choose',v+(v==='1v1'?' practice':' alliance match'),`
+  <div class="matchInfo"><strong>${safe(robotName())}</strong><span>${cfg.auto?'0:15 auto · 0:10 scoring · ':''}1:45 driver</span></div>
+  ${v==='2v2'?'<div class="matchTeams"><div class="redTeam">':''}
+  ${autonPicker()}${partnerControls()}
+  ${v==='2v2'?'</div>':''}
+  <section id="localRivals" aria-labelledby="rivalTitle">
+   <div class="row"><h3 id="rivalTitle">Practice opponents</h3>
+    ${v==='2v2'?'<button data-act="rival-pair">Pair 938X + 938Z</button>':''}
+   </div>
+   ${Object.keys(rivals[v]).map(id=>rivalRow(+id)).join('')}
+   <p>Team tactics are estimates from match footage. Choose match loads and starting positions next.</p>
+  </section>
+  ${v==='2v2'?'</div>':''}
+  ${btn('matchLoads','Play against bots',true)}
+  <div class="onlineOptions">${btn('host','Host online')}${btn('join','Join online')}</div>`);
+ connectAutonPicker();connectPartner();refreshRivals();
 }
 function disconnect(){
  let old=link;link=null;guest=false;states={};old?.close();match=0;
@@ -263,17 +373,44 @@ function menu(){
 }
 function enter(){
  staging=null;
+ $('rivalTag2').hidden=true;
+ for(const id of [1,3]){
+  const tag=$('rivalTag'+id);
+  tag.hidden=true;tag.textContent=link?'':s.bots[id]?.profile||'';
+ }
  previewing=false;$('preview').hidden=true;
  dismiss();playing=true;syncControls();inputs={};resetKeys();lastInput={};clock=0;
  $('game').hidden=s.mode==='test';$('testRig').hidden=s.mode!=='test';$('home').hidden=true;resetCam();
 }
 function start(){
- player=0;match++;s=newState(mode,!cfg.auto,matchModels(link),loadPlan);
+ player=0;match++;s=newState(mode,!cfg.auto,practiceModels(),loadPlan);
  applyPositions(s);
- for(let r of s.bots)r.ai=r.id!==0&&states[r.id]!=='open';
+ startAuton(s);
+ for(const r of s.bots){
+  r.ai=r.id!==0&&states[r.id]!=='open';
+  const team=opponent(r.id);
+  if(r.ai&&team)r.profile=team;
+  else if(!link&&r.ai&&rivals[mode]?.[r.id]==='Standard')standardRivals.add(r);
+ }
+ configurePartner(s);
  s.countdownMs=3000;
  then=performance.now();
  enter();publish();
+}
+function drivingNotice(r){
+ const d=r?.driveReview;
+ if(!d||![d.hits,d.peak,d.tips,d.severity].every(n=>Number.isSafeInteger(n)&&n>=0)||
+    d.severity<3||!(d.hits+d.tips))return '';
+ const events=[];
+ if(d.hits)events.push(d.hits+' hard impact'+(d.hits===1?'':'s')+' (peak '+d.peak+' in/s)');
+ if(d.tips)events.push(d.tips+' near-tip'+(d.tips===1?'':'s')+' under braking');
+ const advice=d.tips&&d.hits?'Slow down before contact and lower the lift before reversing.':
+  d.tips?'Brake gradually and lower the lift before reversing.':
+  'Ease off the throttle earlier and approach obstacles more slowly.';
+ return '<aside class="driveWarning" role="note" aria-label="Rough driving warning">'+
+  '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v5m0 3h.01"/></svg>'+
+  '<div><strong>Rough driving</strong><div class="driveStats">'+events.join(' &middot; ')+'</div>'+
+  '<p>This could strain a real robot. '+advice+'</p></div></aside>';
 }
 function endScreen(){
  s.finishRecording?.();
@@ -283,7 +420,8 @@ function endScreen(){
  if(solo)try{best=Math.max(a.total,+localStorage.getItem('override-best')||0);localStorage.setItem('override-best',best)}catch{}
  show('end',solo?'Skills · '+a.total+' points':a.total===b.total?'Draw':a.total>b.total?'Red wins':'Blue wins',
  '<p>'+(solo?'Personal best &nbsp; '+Math.max(best,a.total):'Red &nbsp; '+a.total+' &nbsp; / &nbsp; Blue &nbsp; '+b.total)+'</p>'+
- line('Colored halves','pins')+line('Yellow halves','yellow')+line('Midfield','mid')+(solo?'':line('Autonomous','auto'))+
+  drivingNotice(s.bots[player])+rivalSummary()+line('Colored halves','pins')+line('Yellow halves','yellow')+line('Midfield','mid')+(solo?'':line('Autonomous','auto'))+
+  awpReport(s.autonResult)+
  (s.mode==='skills'&&skillsRuns.length?runButtons(0)+(skillsSaved?'':'<p>Storage unavailable. Replay saved for this tab only.</p>'):'')+
  (guest?'<p>Waiting for the host to restart.</p>':btn('again','Play again',true))+
  (s.mode==='skills'?btn('runs','Skills replays ('+skillsRuns.length+'/5)'):'')+btn('exit','Title screen'),null)
@@ -294,10 +432,11 @@ function pause(leaving=false){
  if(s.mode==='test')return show('pause','Test paused',btn('close','Resume',true)+btn('keyboard','Keyboard controls')+btn('audio','Sound settings')+
   (hasFloorFeed(s.bots[0])?btn('testTippedPin','Tipped pin')+btn('testTippedCup','Tipped cup'):'')+
   (isNov(s.bots[0])?btn('testRight','Right a cup')+btn('testFeed','Pin into cup')+btn('testDrop','Pin onto goal'):'')+btn('testCollision','Pin collision')+btn('testTower','Tower impact')+btn('testQual86','Qual 86')+btn('testBrake','Braking at full lift')+btn('testStack','Upright stack')+btn('testGoal','Goal fit')+btn('testCup','Loose cup')+btn('testWall','Wall toggle')+btn('testReset','Reset test')+btn('exit','Return to menu'));
- show('pause',link?'Online match':leaving?'Leave match?':'Paused',
+ show('pause',link?'Online match':leaving?'Leave match?':'Paused',rivalSummary()+
  (link?'<p>Online matches keep running. '+(guest?'A bot takes over when you leave.':'Leaving disconnects your guests.')+'</p>':'')+btn('close','Resume',true)+btn('keyboard','Keyboard controls')+btn('audio','Sound settings')+(!link?btn('again','Restart')+btn('positions','Edit starting positions'):'')+(s.solo&&s.elapsed>0?btn('stop','Finish Skills now'):'')+btn('exit','Leave match'))
 }
 function closePanel(){
+ if(activePanel==='auton')return closeAuton();
  if(activePanel==='keyboard'){
   keyDraft=null;waitingForKey='';
   return suspendedSettings?settings():pause();
@@ -305,7 +444,7 @@ function closePanel(){
  if(activePanel==='matchLoads')return link?lobby():choose(mode);
  if(activePanel==='runs')return playing?endScreen():skillsSetup();
  if(activePanel==='placement')return backFromPositions();
- if(activePanel==='audio'||activePanel==='settings')sound.volumes(cfg.music,cfg.effects);
+ if(activePanel==='audio'||activePanel==='settings')sound.volume(cfg.effects);
  if(activePanel==='audio')return pause();
  if(activePanel==='end')return menu();
  if(activePanel==='lobby'||activePanel==='join'||activePanel==='reply'){disconnect();return choose(mode)}
@@ -319,7 +458,7 @@ function closePanel(){
 modal.oncancel=e=>{e.preventDefault();closePanel()};
 let previewing=false,showBots=false;
 function onRobotSelected(){
- s=newState(previewing?mode:'2v2',!cfg.auto,matchModels());
+ s=newState(previewing?mode:'2v2',!cfg.auto,previewing?practiceModels():matchModels());
  if(previewing){showBots=true;$('robots').textContent='Hide robots'}
  syncControls();dirty=true;
 }
@@ -327,7 +466,7 @@ function preview(v){
  staging=null;matchStarts=null;seat=null;
  showBots=false;$('robots').textContent='Show robots';
  mode=v;previewing=true;playing=false;player=-1;
- s=newState(v,!cfg.auto,matchModels());dismiss();$('home').hidden=true;$('game').hidden=true;
+ s=newState(v,!cfg.auto,practiceModels());dismiss();$('home').hidden=true;$('game').hidden=true;
  $('preview').hidden=false;$('modeName').textContent=v==='skills'?'Skills':v;
  az=cfg.top?0:-.4;el=cfg.top?pi/2:.82;magnify=1;dirty=true;
 }
@@ -456,11 +595,19 @@ function testPosition(preset){
   if(nov){r.pin=r.feed.item;r.feed=null}
   Object.assign(r,{x:g.x+13.8,z:g.z+.95,a:pi,claw:.12,clawTarget:.12,
    lift:topHeight(g),liftTarget:topHeight(g)});
+ }else if(preset==='testAuton'){
+  // A manual rehearsal uses the match stacks and the selected route start.
+  // Leave the field live after the timer so a driver can finish a demo.
+  const book=autonBook(),spot=autonById(book,book.selected)?.spot||book.presets[0].spot;
+  Object.assign(r,spotPose(r,spot));
+  for(const g of s.goals)if(g.c==='N')g.stack=['YY'];
+  s.autonDrill=true;
  }else if(atWall){
   r.x=nov?-wall+r.rad+ramRunup:clamp(-wall+spec.rear+.5,-wall+r.rad,-56);
   s.ramDrill=nov;
  }else r.x=-42;
  enter();measureTestArea();testCamera(true,atWall);
+ if(s.autonDrill)testCamera(false);
  if(preset==='testGoal'||preset==='testStack'){az=-pi;el=.63}
  if(s.towerDrill){az=-r.a;el=.44}
  if(s.collisionDrill){az=0;el=1.08}
@@ -482,7 +629,7 @@ function testPosition(preset){
  $('ramOrder').hidden=!nov;
  $('toggleLabel').textContent=nov?'Rear ram':flaps?'Twin flaps':'Rear toggle';
  $('toggleButtons').setAttribute('aria-label',flaps?'Twin toggle flaps':'Rear toggle motor');
- $('testRollerLabel').textContent=through?'Rear intake to front claw':nov?'Front claw rollers':gripper?'Automatic grip':bands?(r.model==='botty-c'?'Flex rollers':'Intake bands'):air?'Lower intake':'Claw rollers';
+ $('testRollerLabel').textContent=through?'Rear intake to front claw':nov?'Front claw rollers':gripper?'Automatic grip':bands?'Intake bands':air?'Lower intake':'Claw rollers';
  $('rollerIn').textContent=gripper?'Grip':'Intake';
  $('rollerOut').textContent=through?'Reverse':gripper?'Release':'Eject';
  testReadings(r);
@@ -506,7 +653,7 @@ $('testClaw').oninput=e=>{
 function ramHint(r,sw){
  if(!isNov(r)||!sw)return '';
  const [x,z]=dirs[sw.q],color=colorName[sw.c];
- const next=colorName['YRB'[('YRB'.indexOf(sw.c)+2)%3]];
+ const next=colorName[toggleColor(sw,-toggleOrientation(sw))];
  if(sw.ram)return 'Turning to '+next;
  if(sw.delay>0)return color+' toggle';
  const gap=wall-r.rad-x*r.x-z*r.z;
@@ -524,6 +671,12 @@ function testReadings(r){
   const target=$(id);if(target.textContent!==value)target.textContent=value;
  }
  write('testSpeed',speed.toFixed(1));
+ if(s.autonDrill){
+  const started=s.drillStart!=null;
+  const elapsed=started?s.elapsed-s.drillStart:0;
+  write('engineInfo',!started?'Ready to drive':elapsed<15?elapsed.toFixed(2)+' / 15 s':'15 s complete');
+  write('testSpecs','X '+r.x.toFixed(1)+'   Z '+r.z.toFixed(1)+' in   ·   '+rotationDegrees(r.a*180/pi)+'°   ·   Lift '+r.lift.toFixed(1)+' in');
+ }
  const tilt=Math.acos(Math.cos(r.pitch)*Math.cos(r.roll));
  write('testTilt',(tilt*180/pi).toFixed(1)+'°');
  write('testPeak',(r.peakTilt*180/pi).toFixed(1)+'°');
@@ -551,7 +704,7 @@ function testReadings(r){
  }
  const {part,sw:nearBar}=targets(s,r);
  const sw=isNov(r)?nearBar:s.switches[r.toggleContact];
- const next=sw&&'YRB'[('YRB'.indexOf(sw.c)+Math.sign(sw.travel)+3)%3];
+ const next=sw&&toggleColor(sw,Math.sign(sw.travel));
  write('toggleState',sw?colorName[sw.c]+(sw.travel?' → '+colorName[next]:''):'No contact');
  $('toggleState').className=sw?sw.c:'';
  const frontCup=part&&part.angle!==null&&!isPin(part.stack[0]);
@@ -665,8 +818,12 @@ async function onlineAction(a,b){
 document.addEventListener('click',async e=>{
  sound.unlock();
  let b=e.target.closest('button[data-act]');if(!b)return;
- let a=b.dataset.act;b.blur();
+ let a=b.dataset.act;
+ if(a.startsWith('rival-'))return pickRival(a);
+ b.blur();
  if(skillsReview)return reviewAction(a);
+ if(a==='auton')return openAuton();
+ if(a.startsWith('ap-'))return autonEditorAction(a);
  if(a==='runs')return showSkillsRuns();
  if(/^(watch|path)-[0-4]$/.test(a))return startReview(Number(a.at(-1)),a.startsWith('path'));
  if(a==='matchLoads')return showLoads();
@@ -680,7 +837,7 @@ document.addEventListener('click',async e=>{
   if(a==='flipPin')return dispatchAction('f');
   if(a==='testFeed'||a==='testDrop'||a==='testRight')return testPosition(a);
  }
- if(['test','testReset','testCup','testStack','testWall','testGoal','testBrake','testTower','testQual86','testCollision'].includes(a))return testPosition(a);
+ if(['test','testReset','testAuton','testCup','testStack','testWall','testGoal','testBrake','testTower','testQual86','testCollision'].includes(a))return testPosition(a);
  if(a==='testCam')return testCamera(!followBot,s.bots[0].toggleContact>=0);
  if(s.mode==='test'&&Object.hasOwn(testMotors,a)){
   const [motor,value]=testMotors[a];
@@ -808,20 +965,68 @@ function pickupInstructions(r){
  if(msg==='Intake the upright stack')return controlHint('e','RT','R2')+' · Grip the whole stack';
  return msg;
 }
+const autonBreakMs=10000;
+// An AWP affects qualification rankings only. Both alliances can earn one.
+function awpReport(result,awardsOnly=false){
+ if(!result?.awp)return '';
+ let rows='';
+ for(const team of ['R','B']){
+  const a=result.awp[team];
+  if(!a)continue;
+  const label=a.tier==='sig'?'Sig Auton Win Point':a.tier==='normal'?'Normal Auton Win Point':'';
+  if(awardsOnly&&!label)continue;
+  const detail=a.violation?'Auton violation':a.perimeter?'Touching perimeter':
+   Number(a.halves)+(a.halves===1?' half':' halves')+' · '+Number(a.goals)+(a.goals===1?' goal':' goals')+' with 2+';
+  rows+='<div class="awpRow"><b class="'+team+'">'+colorName[team]+' · '+(label||'No AWP')+'</b>'+
+   (awardsOnly?'':'<span>'+detail+'</span>')+'</div>';
+ }
+ if(awardsOnly||!rows)return rows;
+ return '<section class="awpReport" aria-label="Autonomous Win Points">'+rows+
+  '<details><summary>AWP criteria · SC8</summary>'+
+  '<p>Normal requires 6 scored pin halves and 2 goals with at least 2 each. Sig and other direct Worlds qualifiers require 7 halves and 3 such goals.</p>'+
+  '<p>Only goals on your side and the center goal count. Center yellow halves are excluded. Both robots must finish clear of the perimeter with no autonomous violations.</p>'+
+  '<p>Each alliance can earn one ranking point. The simulator cannot judge all referee calls.</p></details></section>';
+}
+function autonBreakHud(){
+ const result=s.autonResult,active=!!result&&s.countdownMs>0;
+ $('autonBreak').hidden=!active;
+ if(!active){$('awpAwards').hidden=true;return}
+ // Use the host clock for the tally too, so a pause or late join stays in sync.
+ const ms=autonBreakMs-s.countdownMs;
+ const fraction=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?1:Math.min(1,ms/4000);
+ const winner=s.bonus.R===s.bonus.B?'':s.bonus.R>s.bonus.B?'R':'B';
+ const award=$('autonAward');
+ const message=fraction<1?'Counting points…':!s.bonus.R&&!s.bonus.B?'No bonus · Both fouled':winner?
+  (winner==='R'?'Red':'Blue')+' wins · +'+s.bonus[winner]+' points':'Tie · +'+s.bonus.R+' each';
+ if(award.textContent!==message){
+  award.className=fraction===1?winner:'';
+  award.textContent=message;
+ }
+ const awards=$('awpAwards'),rows=fraction===1?awpReport(result,true):'';
+ if(awards.innerHTML!==rows)awards.innerHTML=rows;
+ awards.hidden=!rows;
+ $('driverIn').textContent=Math.ceil(s.countdownMs/1000)+'s';
+ $('breakProgress').style.width=(100*ms/autonBreakMs)+'%';
+ return {R:Math.floor(result.R*fraction),B:Math.floor(result.B*fraction),seconds:Math.floor(ms/1000)};
+}
 function hud(){
+ const tally=autonBreakHud();
  const cue=$('countdown');
- const text=s.countdownMs>0?String(Math.ceil(s.countdownMs/1000)):
-  s.countdownMs===0&&s.elapsed<.55?'GO!':'';
+ const text=tally?'':s.countdownMs>0?String(Math.ceil(s.countdownMs/1000)):
+  s.countdownMs===0&&(s.autonResult?s.time>105-.55:s.elapsed<.55)?'GO!':'';
  if(cue.textContent!==text){
   cue.hidden=!text;
   cue.className=text==='GO!'?'go':'';
   cue.textContent=text;
  }
  if(s.mode==='test')return testReadings(s.bots[0]);
- const v=scores(s),r=s.bots[player],auto=s.phase==='auto',end=!s.solo&&!auto&&s.time<=10;
- let t=Math.ceil(s.time),time=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
- let board='<div class="score R"><small>'+(s.solo?'SCORE':'RED')+'</small>'+v.R.total+'</div><div class="clock"><small>'+(s.solo?'SKILLS':auto?'AUTONOMOUS':end?'ENDGAME':'DRIVER')+'</small>'+time+'</div>'+(s.solo?'':'<div class="score B"><small>BLUE</small>'+v.B.total+'</div>');
+ const v=tally?null:scores(s),r=s.bots[player],auto=s.phase==='auto',end=!s.solo&&!auto&&s.time<=10;
+ const red=tally?tally.R:v.R.total,blue=tally?tally.B:v.B.total;
+ const period=tally?'AUTON COUNT':s.solo?'SKILLS':auto?'AUTONOMOUS':end?'ENDGAME':'DRIVER';
+ let t=tally?tally.seconds:Math.ceil(s.time),time=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
+ let board='<div class="score R"><small>'+(s.solo?'SCORE':'RED')+'</small>'+red+'</div><div class="clock"><small>'+period+'</small>'+time+'</div>'+(s.solo?'':'<div class="score B"><small>BLUE</small>'+blue+'</div>');
  if(board!==lastBoard){$('board').innerHTML=board;lastBoard=board}
+ if(tally){$('status').textContent='';return}
  const {goal,sw,load}=targets(s,r),queue=loadQueue(s,r.c);
  const index=load&&queue?loadIndex(s,load):0;
  $('upNext').className=s.queue?'automatic':'';
@@ -845,17 +1050,23 @@ function hud(){
   load&&queue&&(s.queue||!roomFor(r,queue[index]))?'Make room for the next load':
   load&&(!r.cup||!r.pin)?controlHint('l',isNov(r)?'LS click':'Y',isNov(r)?'D-pad left':'Y')+' · Load from corner':
   pickupInstructions(r)||(end?'Finish inside the diamond':midpoint(r)?'Midfield · +8 if you finish here':'');
- $('status').textContent=r.balance>.62?'Wheels lifting · Ease off to settle':hint;
+ $('status').textContent=auto&&autonHud(s,player)||(r.balance>.62?'Wheels lifting · Ease off to settle':hint);
 }
 let lastBoard='',then=performance.now(),lastSync=0,lastSend=0;
 function frameLoop(now){
  pollPad();
  const elapsed=clamp((now-then)/1000,0,.25);
  const elapsedMs=Math.max(0,Math.round(now)-Math.round(then));then=now;
- if(skillsReview)stepReview(elapsed);
+ if(planner)stepAutonPreview(elapsed);
+ else if(skillsReview)stepReview(elapsed);
  else if(playing){
   if(!guest){
    inputs[player]=controls();
+   if(s.autonDrill&&s.drillStart==null&&!s.paused){
+    const u=inputs[player],r=s.bots[0];
+    if(u.x||u.z||u.reverse||u.intake||u.jaw||u.lift||u.toggle||u.feed||u.release||r.delay||r.rollerMotor||r.toggleMotor||r.liftTarget||r.clawTarget!==.12)
+     s.drillStart=s.elapsed;
+   }
    for(let i=1;i<=3;i++)if(now-lastInput[i]>450)inputs[i]={};
    if(!s.paused&&s.phase!=='done'){
     // Only the host advances the countdown. Keep it out of the physics clock.
@@ -868,7 +1079,17 @@ function frameLoop(now){
     }else{
      clock+=elapsed;
      // A rounded frame boundary can miss one recorded transfer tick.
-     while(clock+1e-10>=dt){tick(s,inputs);clock=Math.max(0,clock-dt)}
+     while(clock+1e-10>=dt){
+      const auto=s.phase==='auto';
+      tick(s,inputs);
+      if(auto&&s.phase==='drive'){
+       // Stop on the final auton tick, even if this frame spans the buzzer.
+       s.countdownMs=autonBreakMs;
+       clock=0;inputs={};lastInput={};lastSync=-Infinity;
+       break;
+      }
+      clock=Math.max(0,clock-dt);
+     }
     }
     dirty=true;
    }

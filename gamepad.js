@@ -16,13 +16,16 @@ function isV5Pad(p){
  return /vex.*v5|v5\s*(game\s*pad|controller)|2888.*0?503/i.test(p.id)
   &&p.axes.length>=4&&p.buttons.length>=8;
 }
-const v5PrefKey='override.v5Input.v1';
+const v5PrefKey='override.v5Input.v2';
 const v5Options={faces:'Swap A / B and X / Y',sticks:'Swap left and right sticks',
  drive:'Invert forward and back',turn:'Invert left and right'};
 const v5Prefs={};
 try{
- const saved=JSON.parse(localStorage.getItem(v5PrefKey));
+ const current=JSON.parse(localStorage.getItem(v5PrefKey));
+ const saved=current??JSON.parse(localStorage.getItem('override.v5Input.v1'));
  for(const k in v5Options)v5Prefs[k]=saved?.[k]===true;
+ // In v1, inverting drive was the workaround for a positive-forward V5.
+ if(!current)v5Prefs.drive=false;
 }catch{}
 document.addEventListener('change',e=>{
  const k=e.target.dataset?.v5;
@@ -79,7 +82,6 @@ function clawGuide(id){
   (jawOnly({model:id})?'':' <b>RT / RB</b> still control the rollers at the bottom.');
 }
 function padPickupGuide(id){
- if(communityBots[id])return communityInstructions(id);
  switch(id){
   case 'tpsmo':return 'Press Y to flip the preload yellow end up. The flipper returns automatically. To right a tipped cup, lower the empty front claw around it, hold RT and pull the left stick back. For a tipped pin, hold A with the pin behind the robot. Wait for the pin to reach the flipper, then press Y.';
   case 'clawscade':return 'Center an upright pin, cup or stack between the open jaws. Press D-pad down to close the pneumatic claw or RT to grip automatically. Back up to the wall bar and press A to pulse the flaps.';
@@ -164,7 +166,7 @@ function setPadState(state){
 }
 function syncControls(){
  const model=driverModel(),nov=model==='tpsmo',bands=hasFixedRollers({model}),flaps=hasFlaps({model});
- const intake=hasThroughIntake({model})?'Rear intake':jawOnly({model})?'Grip / release':bands?(model==='botty-c'?'Rollers':'Bands'):hasFloorFeed({model})?'Intake':'Rollers';
+ const intake=hasThroughIntake({model})?'Rear intake':jawOnly({model})?'Grip / release':bands?'Bands':hasFloorFeed({model})?'Intake':'Rollers';
  const v5=usingV5(),lift=v5?'L1 / L2':'LB / LT',rollers=v5?'R2 / R1':'RT / RB';
  const controller=nov?
   [['LS / RS','Drive / turn'],['A','Rear intake'],['Y','Flip pin'],[rollers,'Claw rollers'],[lift,'Lift'],['X','Score']]:
@@ -259,8 +261,11 @@ function pollPad(){
  // Split arcade is always robot-relative, independent of the camera and keyboard.
  const swap=v5&&v5Prefs.sticks;
  const rightY=pad.axes.length===10?5:3;
+ // Raw V5 Y is positive forward. A standard browser mapping already
+ // supplies negative Y forward, as expected by the drivetrain.
+ const invertY=v5&&((pad.mapping!=='standard')!==!!v5Prefs.drive);
  const sample={x:stickAxis(pad.axes[swap?0:2])*(v5&&v5Prefs.turn?-1:1),
-  z:stickAxis(pad.axes[swap?rightY:1])*(v5&&v5Prefs.drive?-1:1),
+  z:stickAxis(pad.axes[swap?rightY:1])*(invertY?-1:1),
   lift:held(4)-held(6),intake:held(7)-held(5),jaw:held(12)-held(13),toggle:v5?0:held(15)-held(14)};
  const moving=!!(sample.x||sample.z);
  if(keyboardLast&&(pressed||(moving&&!sticksMoved))){keyboardLast=false;syncControls()}

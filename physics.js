@@ -11,12 +11,12 @@ const wheelRadius=3.25/2,driveSpeed=360/60*2*pi*wheelRadius,driveAccel=driveSpee
 const driveBrake=driveSpeed/.40,reverseBrake=driveSpeed/.26;
 const isNov=r=>r?.model==='tpsmo';
 const isConcept=r=>typeof conceptSpecs!=='undefined'&&typeof r?.model==='string'&&Object.hasOwn(conceptSpecs,r.model);
-const mechanism=id=>typeof communityBots!=='undefined'&&Object.hasOwn(communityBots,id)?communityBots[id].base:id;
+const mechanism=id=>id;
 const hasFourBar=r=>isNov(r)||isConcept(r)&&(conceptSpecs[r.model].kind?conceptSpecs[r.model].kind==='DR4B':r.model.startsWith('dr4b-'));
 const hasFixedRollers=r=>mechanism(r.model)==='banshee';
 const hasSideRollers=r=>r.model==='classic'||isNov(r)||mechanism(r.model)==='dr4b-roller';
 const hasFlaps=r=>mechanism(r.model)==='clawscade';
-const jawOnly=r=>hasFlaps(r)||r.model==='botty-d';
+const jawOnly=r=>hasFlaps(r);
 const hasThroughIntake=r=>r?.model==='banshee'||r?.model==='dr4b-air';
 const hasFloorFeed=r=>isConcept(r)&&(conceptSpecs[r.model].floor??(hasFixedRollers(r)||r.model==='dr4b-air'));
 const pneumatic=r=>isConcept(r)&&!conceptSpecs[r.model].motorJaw&&(hasFlaps(r)||mechanism(r.model)==='dr4b-air');
@@ -32,6 +32,20 @@ const home=q=>q<2?'R':'B', midpoint=r=>Math.abs(r.x)+Math.abs(r.z)<=CAD.p+r.rad*
 const opposite=c=>c==='R'?'B':'R', colorName={R:'Red',B:'Blue',Y:'Yellow'};
 const flip=p=>p.length===2?p[1]+p[0]:p==='c'?'o':'c';
 const isPin=p=>!!p&&p.length===2;
+// Practice estimates for the foam tiles. Drag coefficients are in 1/s,
+// dry resistance in in/s². The base cup bears the load in a nested pair.
+// A side-lying piece rolls across its axis and skids along it.
+const pinSurface={slide:4.3,roll:3.4,axial:3.1,spin:5.2,dry:11,rollingDry:7,bounce:.17,wall:.17};
+const cupSurface={slide:4.9,roll:4.4,axial:3.5,spin:5.9,dry:11,rollingDry:8,bounce:.13,wall:.13};
+const pairSurface={...cupSurface,bounce:.095,wall:.10};
+function pieceSurface(p){
+ return p.stack.length>1?pairSurface:isPin(p.stack[0])?pinSurface:cupSurface;
+}
+function tileRebound(p){
+ // A bounce below one step's gravitational speed cannot clear the mat.
+ const up=-p.vy*pieceSurface(p).bounce;
+ p.vy=up>gravity*dt?up:0;
+}
 const needsPin=g=>!isPin(g.stack.at(-1));
 const topHeight=g=>g.h+g.stack.length*3.25;
 // Both pieces move together regardless of where the claw picked them up.
@@ -281,6 +295,7 @@ function startingLoad(model,alliance){
  return {pin:'',feed:{item:'Y'+alliance,phase:'ready',time:0},
   flip:1,flipReturn:0,feedAngle:0,righting:0,ramLock:-1,ramRun:false};
 }
+const innerPinOffset=4.63502;
 function newState(mode,skip=false,models=[],plans={}){
  const {p,outer,lx,lz,triplet,pinOffset}=CAD,test=mode==='test',solo=mode==='skills'||test;
  const s={mode,solo,phase:solo||skip?'drive':'auto',time:test?0:solo?60:skip?105:15,elapsed:0,bonus:{R:0,B:0},goals:[],bots:[],parts:[],switches:[],loads:[],stock:{R:solo?[3,4,7]:[10,1,10],B:[10,1,10]},paused:false};
@@ -300,7 +315,7 @@ function newState(mode,skip=false,models=[],plans={}){
  for(let v of [p,-p,outer,-outer]){
   loose(s,v,-v,['c','YY']);loose(s,v,v,['c']);
   for(let [x,z] of dirs){
-   const d=Math.abs(v)===outer?pinOffset:4.63502;
+   const d=Math.abs(v)===outer?pinOffset:innerPinOffset;
    loose(s,v+x*d,v+z*d,[x-z>0?'BY':'RY'],Math.atan2(z,x));
   }
  }
@@ -308,7 +323,8 @@ function newState(mode,skip=false,models=[],plans={}){
   const k=i%2?-1:1,c=k===1?'R':'B',second=i>=2;
   const model=models[i]==='tpsmo'||isConcept({model:models[i]})?models[i]:'classic';
   const rad=robotSpec({model}).radius;
-  let x=second?-k*36:-k*(wall-rad),z=second?k*(wall-rad):k*36;
+  const setback=wall-hullDepth({model,rad},0);
+  let x=second?-k*36:-k*setback,z=second?k*setback:k*36;
   s.bots.push({model,...startingLoad(model,c),x:test?-wall+rad:x,z:test?0:z,vx:0,vz:0,rad,inv:1,a:second?-k*pi/2:i===0?0:pi,omega:0,id:i,c,cup:'',paired:false,delay:0,note:'',ttl:0,ai:false,
    lift:0,liftTarget:0,claw:.12,clawTarget:.12,releaseHeld:false,rollerMotor:0,toggleMotor:0,
    pitch:0,roll:0,rise:0,shiftX:0,shiftZ:0,landCount:0,balance:0,peakTilt:0,
@@ -359,7 +375,7 @@ function onGoal(r,g){
 }
 function gripReach(r){
  const spec=robotSpec(r);
- return spec.reach+(hasFourBar(r)&&r.model!=='botty-d'?novReach(novTravel(r))-NOV.reach:0);
+ return spec.reach+(hasFourBar(r)?novReach(novTravel(r))-NOV.reach:0);
 }
 function gripCenter(r){
  const x=gripReach(r),y=3.24+(hasFourBar(r)?novTravel(r):r.lift);
@@ -380,7 +396,7 @@ function pickupType(r,p){
 // Tire compliance, feed traction and closure time are practice estimates.
 function pickupMouth(r){
  const reach=gripReach(r);
- if(hasFixedRollers(r))return r.model==='botty-c'?{x:reach+1.65,z:1.29,depth:2.55,radius:.8125}:{x:reach+2.28,z:1.29,depth:3.1,radius:.87};
+ if(hasFixedRollers(r))return {x:reach+2.28,z:1.29,depth:3.1,radius:.87};
  if(hasFloorFeed(r))return {x:reach+1.32,z:1.18,depth:2.7,radius:.71};
  const four=hasFourBar(r),spec=four?NOV:ROBOT;
  const angle=four?spec.gripAngle+.65*(r.claw-.12):r.claw*.56;
@@ -462,7 +478,7 @@ function rollerPull(pair,m,overlap,gap,side,closing,sweep){
 const clawTipTransfer=.72;
 // Exchange a bounded planar impulse with a loose assembly. The moving
 // jaw velocity includes the chassis turning about its center.
-function stepRollers(s,r,u,p,previousId){
+function stepRollers(s,r,u,p,previousId,passive=false){
  const {forward,side}=inClaw(r,p),off=Math.abs(side),sign=Math.sign(side)||1;
  const reach=gripReach(r),gap=forward-reach,feed=hasFloorFeed(r);
  const m=pickupMouth(r),dx=forward-m.x,dz=off-m.z;
@@ -474,6 +490,9 @@ function stepRollers(s,r,u,p,previousId){
  const vx=r.vx-r.omega*(p.z-r.z)-p.vx,vz=r.vz+r.omega*(p.x-r.x)-p.vz;
  const closing=vx*c+vz*h,sweep=vz*c-vx*h;
  const inside=dz<0;
+ // With no intake power, an outer tread can still sweep a rim away.
+ // The guide stop handles the inside. Never pull or grip from a brush.
+ if(passive&&inside)return;
  if(inside&&!u.release){
   r.clawTarget=.12;
   if(!feed){
@@ -696,7 +715,7 @@ function stepDrop(s,p,oldY){
    startFall(p,Math.cos(a.yaw),Math.sin(a.yaw),1.2);
    p.fall.theta=a.lean;
   }else tipLanding(p,-p.vy);
-  p.vy=p.vy<-10?-p.vy*.18:0;
+  tileRebound(p);
  }
 }
 // Classic engages its powered shaft here. NOV strikes the same 26-inch bar with its rear frame.
@@ -718,9 +737,14 @@ function ramToggle(s,r,impact){
  if(impact<ramSpeed||bar.ram||bar.delay>0)return;
  bar.ram=true;
 }
+// The bars on the blue half are mounted with the red and blue faces
+// reversed. Motor commands are physical, travel is in color steps.
+const toggleOrientation=t=>home(t.q)==='R'?1:-1;
+const toggleColor=(t,steps)=>'YRB'[('YRB'.indexOf(t.c)+steps+3)%3];
 function pulseToggle(s,r,t){
- let desired=s.solo?home(t.q):r.c;
- let next='YRBY'['YRB'.indexOf(t.c)+1];
+ if(hasFlaps(r)&&r.flapHit)return; // Let a missed stroke retract before retrying.
+ const desired=s.solo?home(t.q):r.c;
+ const next=toggleColor(t,toggleOrientation(t));
  if(s.mode!=='test'&&desired===t.c){tell(r,'Toggle already set');return}
  r.togglePulse=(s.mode==='test'||desired===next) ? .46 : -.46;
  r.delay=.4;
@@ -781,23 +805,47 @@ function action(s,r,key){
   release(s,r,false);
  }
 }
-function scores(s){
+function scores(s,awp){
  let out={R:{pins:0,yellow:0,mid:0,auto:s.bonus.R},B:{pins:0,yellow:0,mid:0,auto:s.bonus.B}};
  if(s.phase!=='auto')for(let r of s.bots)if(midpoint(r))out[r.c].mid+=8;
  for(let g of s.goals){
   let sw=s.switches[g.q],owner=sw?(sw.delay>0?'Y':sw.c):out.R.mid===out.B.mid?'Y':out.R.mid>out.B.mid?'R':'B';
+  // SC4/7. A moving or touched toggle is neutral at the auton buzzer.
+  if(sw&&s.phase==='auto'&&(sw.travel||sw.ram||sw.flap||s.bots.some(r=>r.toggleContact===g.q)))owner='Y';
+  const halves=awp?{R:0,B:0}:null;
   for(let i=0;i<g.stack.length;i++){
    let p=g.stack[i];if(!isPin(p))continue;
    // Pin string stores upper then lower half. Cup 'c' is clear up.
    for(let c of [(g.stack[i+1]==='c')?'':p[0],g.stack[i-1]==='c'?p[1]:'']){
+    // SC8 counts each scoring half once, regardless of its point value.
+    const team=c==='Y'?owner:c;
+    if(halves&&(team==='R'||team==='B')&&(g.q===4||home(g.q)===team))halves[team]++;
     if(c==='Y'){
      if(owner!=='Y'&&(!s.solo||g.q===4||owner===home(g.q)))out[s.solo?'R':owner].yellow+=10;
     }else if(c&&(!s.solo||g.q===4||c===home(g.q)))out[s.solo?'R':c].pins+=5;
    }
   }
+  if(halves)for(const team of ['R','B']){
+   awp[team].halves+=halves[team];
+   if(halves[team]>=2)awp[team].goals++;
+  }
  }
  for(let t of Object.values(out))t.total=t.pins+t.yellow+t.mid+t.auto;
  return out;
+}
+// Override v2.2 SC8. Evaluate both qualification standards independently
+// of the match bonus, once, before driver control changes the field.
+function autonomousResult(s){
+ const awp={R:{halves:0,goals:0},B:{halves:0,goals:0}};
+ const score=scores(s,awp);
+ for(const team of ['R','B']){
+  const a=awp[team];
+  a.perimeter=s.bots.some(r=>r.c===team&&touchesPerimeter(r));
+  a.violation=!!s.autonViolations?.[team];
+  a.tier=a.perimeter||a.violation?'':a.halves>=7&&a.goals>=3?'sig':
+   a.halves>=6&&a.goals>=2?'normal':'';
+ }
+ return {R:score.R.total,B:score.B.total,awp};
 }
 // Local contact against the red cutout. Resolve penetration along the normal
 // of the contacting face so forward travel also slides the chassis sideways.
@@ -837,9 +885,16 @@ function guideContact(s,a,b){
  // Raised chute exposes the outlet between the front jaws.
  if(b.chute!==undefined&&b.rise>=chuteTravel&&a.inv===1){
   const {forward,side}=inClaw(a,b);
-  if(Math.abs(side)<3.4&&a.lift<2){
-   if(hasThroughIntake(a)){if(forward<0)sum=rearMouth}
-   else if(forward>0)sum=gripReach(a);
+  const rear=hasThroughIntake(a);
+  if(rear?forward<0:forward>0){
+   // Blend from the intake recess to the outer frame as it turns or
+   // lifts away. Measure the offset at the mouth so pushing the robot
+   // out cannot amplify the error on the second solver pass.
+   const seat=rear?rearMouth:gripReach(a);
+   const offset=seat*Math.abs(side)/Math.max(.01,Math.hypot(forward,side));
+   const centered=clamp((4.6-offset)/2.9,0,1);
+   const lowered=clamp((5-a.lift)/4.35,0,1);
+   sum-=(sum-seat)*centered*lowered;
   }
  }
  if(Math.abs(dx)>=sum||Math.abs(dz)>=sum)return;
@@ -847,7 +902,10 @@ function guideContact(s,a,b){
   const vx=a.vx,vz=a.vz;
   if(goalContact(a,b,sum)){
    const impulse=Math.hypot(vx-a.vx,vz-a.vz);
-   if(impulse>0)strikeTower(b,(vx-a.vx)/impulse,(vz-a.vz)/impulse,impulse,0,a.id);
+   if(impulse>0){
+    noteDriveImpact(a,(vx-a.vx)/impulse,(vz-a.vz)/impulse,impulse);
+    strikeTower(b,(vx-a.vx)/impulse,(vz-a.vz)/impulse,impulse,0,a.id);
+   }
    return;
   }
  }
@@ -866,8 +924,17 @@ function guideContact(s,a,b){
  let d=Math.hypot(dx,dz);if(d>=sum)return;
  if(d<1e-6){dx=1;dz=0;d=1}
  const nx=dx/d,nz=dz/d,invA=a.inv>1?a.inv/a.stack.length:a.inv,inv=invA+b.inv;
- let move=(sum-d)*invA/inv;
+ let move=(sum-d)*invA/inv,blocked=false;
  if(a.inv>1){
+  // An upright piece pressed against the perimeter cannot absorb the full
+  // correction. Move the guide back by the excess in this same step.
+  if(a.angle===null&&!a.fall&&!a.righting)for(const axis of ['x','z']){
+   const normal=axis==='x'?nx:nz;
+   if(Math.abs(normal)<1e-6)continue;
+   const room=wall-a.rad+a[axis]*Math.sign(normal);
+   const travel=Math.max(0,room)/Math.abs(normal);
+   if(travel<move){move=travel;blocked=true}
+  }
   // A dropped piece may be wedged between the claw and a fixed goal.
   // Limit its permitted travel along the roller normal and transfer the
   // remaining displacement to the chassis, not into the goal's collider.
@@ -881,8 +948,19 @@ function guideContact(s,a,b){
  const back=b.inv?sum-d-move:0;
  a.x-=nx*move;a.z-=nz*move;b.x+=nx*back;b.z+=nz*back;
  let rel=(b.vx-a.vx)*nx+(b.vz-a.vz)*nz;
+ if(blocked){
+  // Remove only the inward part of the push. Allow sliding and backing
+  // away, and preserve the initial strike for tipping a tall assembly.
+  if(rel<0)tipImpact(a,b,nx,nz,-rel*tipTransfer);
+  const push=Math.min(0,b.vx*nx+b.vz*nz);
+  b.vx-=push*nx;b.vz-=push*nz;
+  return;
+ }
  if(rel>=0)return;
- if(a.inv===1&&b.inv===0&&b.stack)strikeTower(b,nx,nz,-rel,0,a.id);
+ if(a.inv===1&&b.inv===0){
+  noteDriveImpact(a,nx,nz,-rel);
+  if(b.stack)strikeTower(b,nx,nz,-rel,0,a.id);
+ }
  tipImpact(a,b,nx,nz,-rel*tipTransfer);
  const j=-(a.inv>1||b.inv>1?1.18:1.03)*rel/inv;
  let t=clamp(((b.vz-a.vz)*nx-(b.vx-a.vx)*nz)/inv,-j*.22,j*.22);
@@ -890,25 +968,129 @@ function guideContact(s,a,b){
  a.vx-=invA*ix;a.vz-=invA*iz;b.vx+=b.inv*ix;b.vz+=b.inv*iz;
  if(a.inv>1)a.spin=clamp(a.spin+t*a.inv*.25,-5,5);
 }
+// Use the same below-wall CAD support points in setup and in play.
+const classicHull=[[-8.44,6.89],[7.5,6.89],[8.23,5.66],[9.36,1.89]];
+const novHull=[[-8.23,3.4],[-7.5,6.8],[-6.3,8.13],[7.5,6.8],[9.35,3.81]];
+function hullDepth(r,angle){
+ const shape=isConcept(r)?robotSpec(r).hull:isNov(r)?novHull:classicHull;
+ const c=Math.cos(angle),h=Math.abs(Math.sin(angle));
+ let depth=r.rad;
+ for(const [x,z] of shape)depth=Math.max(depth,-x*c+z*h);
+ return depth;
+}
+function wallAngle(r,n){
+ return r.a-(n==='x'?(r.x>0?pi:0):(r.z>0?-pi/2:pi/2));
+}
+function touchesPerimeter(r){
+ // Use the same rotated chassis outline as start placement, including
+ // at the recessed toggle and loader stops.
+ return ['x','z'].some(n=>Math.abs(r[n])+hullDepth(r,wallAngle(r,n))>=wall-1e-6);
+}
+function wallDepth(r,n){
+ const angle=wallAngle(r,n);
+ const depth=hullDepth(r,angle),rear=Math.cos(angle);
+ const along=Math.abs(n==='x'?r.z:r.x);
+ // At the toggle and chute allow the working end to engage. Fade the
+ // recess over a half-track so crossing its edge never snaps the frame.
+ const half=robotSpec(r).track/2;
+ const bar=clamp((12.9+half-along)/half,0,1)*clamp((rear-.55)/.39,0,1);
+ const inlet=hasThroughIntake(r)?rear:-rear;
+ const chute=n==='x'?clamp((half+1.7-Math.abs(along-CAD.lz))/half,0,1)*clamp((inlet-.55)/.39,0,1):0;
+ return depth-(depth-r.rad)*Math.max(bar,chute);
+}
 function bounds(s,a){
  const flat=a.inv>1&&a.angle!==null&&!a.fall&&!a.righting;
  for(let n of ['x','z']){
   const along=flat?Math.abs(n==='x'?Math.cos(a.angle):Math.sin(a.angle)):0;
-  const w=wall-Math.max(a.rad,halfPiece*along);
+  let extent=Math.max(a.rad,halfPiece*along);
+  if(a.inv===1&&Math.abs(a[n])>wall-13)extent=wallDepth(a,n);
+  const w=wall-extent;
   if(Math.abs(a[n])<=w)continue;
   let k=Math.sign(a[n]);a[n]=k*w;
   const speed=a['v'+n]*k;
   if(speed>0){
+   // NOV deliberately operates a wall bar with its rear bumper.
+   if(a.inv===1&&!(isNov(a)&&rearSwitch(s,a)))
+    noteDriveImpact(a,n==='x'?k:0,n==='z'?k:0,speed);
    if(isNov(a)){
     a.ramRun=false;
     ramToggle(s,a,speed);
    }
-   a['v'+n]*=-.12;
+   // At low speed the bumper absorbs the normal impulse without chatter.
+   const rebound=a.inv>1?pieceSurface(a).wall:.12;
+   a['v'+n]=speed<3?0:-rebound*a['v'+n];
   }
  }
 }
+// Strategy belongs to the drivers. A human can still place any legal load,
+// and a released piece will always fall and score under the same physics.
+const aiHomeQuadrant=r=>(r.c==='R'?0:2)+(r.id>=2?1:0);
+const mixedPin=pin=>pin==='RB'||pin==='BR';
+const awayNeutral=(r,g)=>g.c==='N'&&g.q<4&&home(g.q)!==r.c;
+const ordinaryPiece=(r,p)=>!p.fall&&!p.rock&&!p.stack.some(item=>item.includes(opposite(r.c)));
+function aiPickup(r,p){
+ if(!hasThroughIntake(r))return pickupType(r,p);
+ if(!rearCompatible(r,p))return '';
+ return p.stack.length===2?'stack':isPin(p.stack[0])?'pin':'cup';
+}
+function aiFitsGoal(s,r,g,n){
+ if(!n||!canScore(s,r,g,n)||topHeight(g)>robotSpec(r).liftMax)return false;
+ // Leave time to clear the center before the endgame lock.
+ if(g.q!==4)return true;
+ return r.ai&&r.profile?s.phase==='drive'&&s.time>13:s.phase!=='drive'||s.time>=11;
+}
+function aiCanPlace(s,r,g,cargo=r){
+ if(!aiFitsGoal(s,r,g,placement(cargo,g).length))return false;
+ // Check both ends, even if the cup would hide one of them.
+ if(!cargo.pin?.includes(opposite(r.c)))return true;
+ return s.phase==='drive'&&mixedPin(cargo.pin)&&!!cargo.cup&&awayNeutral(r,g);
+}
+function aiStackBias(r,g){
+ const rival=opposite(r.c);
+ const theirs=g.stack.some(p=>p.includes(rival));
+ const ours=g.stack.some(p=>p.includes(r.c));
+ // Yellow follows the toggle, so a yellow-only base is open to either team.
+ // Spread disruption over the two enemy sockets before repeating a raid.
+ if(mixedPin(r.pin))return (theirs?20:0)-(ours?80:0);
+ if(!r.pin&&r.cup==='c'&&g.stack.at(-1)?.[0]===rival)return 45;
+ return theirs?-115:ours?18:0;
+}
+// Leave near-side two-color stacks alone. Start a crossing only in driver
+// control, with time to return. One teammate at a time makes the run.
+const disruptRuns=new WeakMap();
+function disruptTarget(s,r,available){
+ if(s.phase!=='drive'||s.time<18||r.pin||r.cup||r.feed)return null;
+ const mate=s.bots.find(b=>b!==r&&b.c===r.c);
+ if(mate&&(mixedPin(mate.pin)||mixedPin(mate.feed?.stack?.[1])||disruptRuns.get(mate)>s.elapsed))return null;
+ const open=s.goals.filter(g=>awayNeutral(r,g)&&available(g)&&!needsPin(g)&&
+  !g.stack.some(mixedPin)&&aiFitsGoal(s,r,g,2));
+ if(!open.length)return null;
+ let best=null,cost=Infinity;
+ for(const p of s.parts){
+  if(!mixedPin(p.stack[1])||p.fall||p.rock||!available(p)||
+     (p.x-p.z)*(r.c==='R'?1:-1)<=.01||aiPickup(r,p)!=='stack')continue;
+  const goal=nearest(open,p);
+  const d=dist(r,p)+.45*dist(p,goal)+(p.stack[1][0]===r.c?10:0);
+  if(d<cost){best=p;cost=d}
+ }
+ if(best)disruptRuns.set(r,s.elapsed+.5);
+ return best;
+}
 function autopilot(s,r){
- let q=r.id===0?0:r.id===1?2:r.id===2?1:3,sw=s.switches[q],t=null,cmd='';
+ if(r.ai&&r.id===2&&s.phase==='drive'){
+  if(r.partnerStrategy==='guard'||r.partnerStrategy==='press')
+   return partnerDefenseDrive(s,r,partnerPressing(s,r));
+  if(r.partnerStrategy==='loader'){
+   const move=partnerLoaderDrive(s,r);
+   r.stacking=!!move;
+   if(move)return move;
+  }
+ }
+ if(r.ai&&r.profile&&practiceProfile(r.profile)?.model===r.model)return practiceDrive(s,r);
+ if(r.ai&&s.phase==='drive'&&s.time<6&&standardRivals.has(r))return practiceDrive(s,r,standardEndgame);
+ const lineWall=s.phase==='auto'?r.lineWall:undefined;
+ const q=lineWall??aiHomeQuadrant(r),sw=s.switches[q];
+ let t=null,cmd='';
  const driver=r.ai&&s.phase==='drive'&&s.time>=6;
  if(driver&&r.aiReverse>s.elapsed)return [0,0,-.36];
  // A human driver's staged preload waits for Y through autonomous.
@@ -918,11 +1100,10 @@ function autopilot(s,r){
  if(!r.pin&&!r.cup&&r.captureLock>0)return [0,0];
  if(!r.pin&&!r.cup)r.liftTarget=0;
  if(s.phase==='drive'&&s.time<6)t={x:r.c==='R'?-9:9,z:r.id>1?9:-9};
- else if(sw.c!==r.c&&(!r.pin||s.elapsed>3)){
+ else if(sw.c!==r.c&&!mixedPin(r.pin)&&(!r.pin||s.elapsed>3)){
   if(!isNov(r)){t=sw;cmd='q'}
   else{
-   // Line up inside the field and turn the rear toward the bar. On red
-   // a second approach is needed to go from neutral through blue to red.
+   // On either home wall, make a second run from the rival color to ours.
    if(sw.ram||sw.delay>0)return [0,0];
    const [x,z]=dirs[q],d=wall-r.rad-ramRunup;
    t={x:x*d,z:z*d};
@@ -934,13 +1115,17 @@ function autopilot(s,r){
   }
  }
  else{
-  const fits=(g,count)=>count&&g.c!==opposite(r.c)&&legalSide(s,r,g)&&fitsGoal(g,count,r)&&topHeight(g)<=robotSpec(r).liftMax&&!(g.q===4&&s.phase==='drive'&&s.time<11);
-  const ok=g=>fits(g,placement(r,g).length);
-  t=nearest(s.goals,r,g=>g.q===q&&ok(g))||nearest(s.goals,r,ok);
+  const fits=(g,count)=>aiFitsGoal(s,r,g,count);
+  let best=-Infinity;
+  if(r.pin||r.cup)for(const g of s.goals){
+   if(!aiCanPlace(s,r,g))continue;
+   const v=aiStackBias(r,g)+(g.q===q?45:0)-dist(r,g);
+   if(v>best){t=g;best=v}
+  }
   if(t){
    cmd=' ';
    if(!r.paired&&!isNov(r)&&r.pin?.[1]===r.c&&r.pin[0]!==r.c)action(s,r,'f');
-   if(!r.paired&&r.cup==='c')action(s,r,'r');
+   if(!r.paired&&r.cup==='c'&&t.stack.at(-1)?.[0]!==opposite(r.c))action(s,r,'r');
   }
   else if(driver){
    r.liftTarget=0;
@@ -960,25 +1145,36 @@ function autopilot(s,r){
    // Favor an intact pair. A single cup caps its goal until a loose pin
    // can be found, while a pair leaves a socket for the next cup.
    const clear=p=>!s.bots.some(b=>b!==r&&dist(b,p)<15&&dist(b,p)+2<dist(r,p));
-   const available=p=>(p.id!==r.aiSkip||s.elapsed>=r.aiRetry)&&clear(p);
-   t=pair&&nearest(s.parts,r,p=>available(p)&&pickupType(r,p)==='stack');
+   const available=p=>(p.id===undefined||p.id!==r.aiSkip||s.elapsed>=r.aiRetry)&&clear(p);
+   const ordinary=p=>ordinaryPiece(r,p)&&available(p);
+   const raid=pair&&disruptTarget(s,r,available);
+   t=raid||pair&&nearest(s.parts,r,p=>ordinary(p)&&aiPickup(r,p)==='stack');
    cmd='e';
-   if(!t||dist(t,r)>40){
+   if(!raid&&(!t||dist(t,r)>40)){
     const queue=loadQueue(s,r.c);
     const loader=nearest(s.loads,r,l=>{
      if(l.c!==r.c||l.reset||r.feed||!clear(l)||l.chute===r.aiSkipLoader&&s.elapsed<r.aiRetry)return false;
      const d=l.delivery||queue?.[loadIndex(s,l)];
-     return d&&(d.pin?(d.cup?pair:pin):d.cup&&cup);
+     return d&&!d.pin?.includes(opposite(r.c))&&(d.pin?(d.cup?pair:pin):d.cup&&cup);
     });
     if(loader&&(!t||dist(r,loader)<dist(r,t))){t=loader;cmd='l'}
    }
-   t=t||nearest(s.parts,r,p=>available(p)&&useful(hasThroughIntake(r)&&rearCompatible(r,p)?
-    (p.stack.length===2?'stack':isPin(p.stack[0])?'pin':'cup'):pickupType(r,p)));
+   t=t||nearest(s.parts,r,p=>ordinary(p)&&useful(aiPickup(r,p)));
    if(!t){t={x:r.c==='R'?-9:9,z:r.id>1?9:-9};cmd=''}
   }else {
    r.liftTarget=0;
-   t=nearest(s.parts,r,p=>legalSide(s,r,p)&&(hasThroughIntake(r)?rearCompatible(r,p):pickupType(r,p)));cmd='e';
-   if(!t&&s.phase==='drive'){t=nearest(s.loads,r,l=>l.c===r.c);cmd='l'}
+   // Leave an open pin on top for the next cycle instead of capping
+   // the preload with a loose cup before the driver period.
+   const pair=s.goals.some(g=>!needsPin(g)&&fits(g,2));
+   const pin=s.goals.some(g=>needsPin(g)&&fits(g,1));
+   t=nearest(s.parts,r,p=>{
+    if(!legalSide(s,r,p)||!ordinaryPiece(r,p))return false;
+    // Keep the partner on its own side of Red 1's diagonal pickup lane.
+    if(lineWall!==undefined&&(q===0?-1:1)*(p.x+p.z)<10)return false;
+    const kind=aiPickup(r,p);
+    return kind==='stack'?pair:kind==='pin'&&pin;
+   });
+   cmd='e';
   }
  }
  if(!t)return [0,0];
@@ -996,6 +1192,10 @@ function autopilot(s,r){
    return [0,0,-.36];
   }
  }
+ return approachTarget(s,r,t,cmd,driver);
+}
+// Shared physical approach for the stock driver and the practice teams.
+function approachTarget(s,r,t,cmd,driver,profile=null){
  const d=dist(t,r);
  let a=Math.atan2(t.z-r.z,t.x-r.x);
  if(cmd===' '){
@@ -1033,7 +1233,8 @@ function autopilot(s,r){
   const load=cmd==='l';
   if(load&&!driver&&d<19){action(s,r,'l');r.liftTarget=0}
   const stop=load?(t.rise>=chuteTravel?rearMouth:10.4):8.65;
-  if((!load||driver&&t.rise>=chuteTravel)&&d<14&&facing&&r.lift<.65&&!r.pickupLock)r.rollerPulse=.05;
+  if(d<14&&facing&&r.lift<.65&&!r.pickupLock&&
+     (load?driver&&t.rise>=chuteTravel:throughTarget(s,r)===t))r.rollerPulse=.05;
   const speed=facing?clamp((d-stop)*.105,-.13,d>20?.53:.19):0;
   return [-Math.cos(a),-Math.sin(a),-speed];
  }
@@ -1058,7 +1259,8 @@ function autopilot(s,r){
   let x=o.x-r.x,z=o.z-r.z,f=x*Math.cos(a)+z*Math.sin(a),l=z*Math.cos(a)-x*Math.sin(a);
   if(f>0&&f<Math.min(21,d)&&Math.abs(l)<o.rad+8){a-=(l<0?-1:1)*1.15;break}
  }
- const speed=cmd==='e'?clamp(Math.sqrt(2*driveAccel*(d-pickupRange(r)+1))/driveSpeed,.1,.74):.74;
+ const cruise=profile?profile.cruise:.74;
+ const speed=cmd==='e'?clamp(Math.sqrt(2*driveAccel*(d-pickupRange(r)+1))/driveSpeed,.1,Math.min(.74,cruise)):cruise;
  return [Math.cos(a)*speed,Math.sin(a)*speed];
 }
 // Bound the voltage response of each side independently. Crossing zero
@@ -1070,6 +1272,49 @@ function treadLimit(speed,target,sign,traction,limit,accelGain){
  const brake=(driveBrake+(reverseBrake-driveBrake)*Math.max(0,sign*target/limit))*traction*factor;
  const left=dt+v/brake;
  return left<=0?v+brake*dt:accel*left;
+}
+// Driver coaching is separate from the contact solver and points. Only
+// the small incident summary travels with a robot in multiplayer snapshots.
+const driverMotion=new WeakMap();
+function sampleDriver(s,r,auto,power,forward,f,h,max){
+ if(auto||s.mode==='test'||s.phase!=='drive'||s.time<=0||s.countdownMs){
+  driverMotion.delete(r);return;
+ }
+ let m=driverMotion.get(r);
+ if(!m){m={hit:-Infinity,brake:-Infinity,push:-Infinity};driverMotion.set(r,m)}
+ m.now=s.elapsed;m.max=max;
+ if(Math.abs(power)>.42){
+  m.push=m.now;m.dx=power*f;m.dz=power*h;
+ }
+ if(power*forward<-.5*max&&r.lift>=.5*robotSpec(r).liftMax)m.brake=m.now;
+ m.vx=r.vx;m.vz=r.vz;
+}
+function driverSummary(r){
+ return r.driveReview??={hits:0,peak:0,tips:0,severity:0};
+}
+function noteDriveImpact(r,nx,nz,closing){
+ const m=driverMotion.get(r);
+ // Count the driver's own approach along the collision normal. A fast
+ // opponent can supply most of the closing speed in a head-on collision.
+ if(!m||m.now-m.hit<.8||closing<.60*m.max||m.now-m.push>.16)return;
+ const own=m.vx*nx+m.vz*nz;
+ if(own<.72*m.max||m.dx*nx+m.dz*nz<.38)return;
+ m.hit=m.now;
+ const d=driverSummary(r);
+ d.hits++;d.peak=Math.max(d.peak,Math.round(own));
+ // Coaching estimates, not hardware failure limits. A normal hard hit
+ // counts once. A flat-out approach or extended lift adds weight.
+ d.severity+=1+Number(own>=.92*m.max)+Number(r.lift>=.65*robotSpec(r).liftMax);
+}
+function noteDriveTilt(r){
+ const m=driverMotion.get(r);
+ if(!m)return;
+ if(r.balance<.4)m.leaning=false;
+ if(r.balance<.75||m.leaning)return;
+ m.leaning=true;
+ if(m.now-m.brake>.5||m.now-m.hit<.8)return;
+ const d=driverSummary(r);
+ d.tips++;d.severity+=2;
 }
 function drive(s,r,u,auto=s.phase==='auto'||r.ai){
  const spec=robotSpec(r),half=spec.track/2,driveSpeed=topSpeed(r),wheelRadius=tire(r);
@@ -1095,7 +1340,7 @@ function drive(s,r,u,auto=s.phase==='auto'||r.ai){
  }else if(u.tank&&!auto){
   turn=(u.x||0)*4.3;power=-(u.z||0);
  }else{
-  let [ax,az,signed]=auto?autopilot(s,r):[u.x||0,u.z||0];
+  let [ax,az,signed]=auto?(u.auton??autopilot(s,r)):[u.x||0,u.z||0];
   let err=angleError(Math.atan2(az,ax));
   turn=(ax||az)?steering(err):0;
   power=signed??(Math.min(1,Math.hypot(ax,az))*Math.max(0,Math.cos(err)));
@@ -1115,11 +1360,26 @@ function drive(s,r,u,auto=s.phase==='auto'||r.ai){
  const gain=isNov(r)?1.5:(spec.accel||1);
  let lMin=-treadLimit(left,lTarget,-1,traction,driveSpeed,gain),lMax=treadLimit(left,lTarget,1,traction,driveSpeed,gain);
  let rMin=-treadLimit(right,rTarget,-1,traction,driveSpeed,gain),rMax=treadLimit(right,rTarget,1,traction,driveSpeed,gain);
+ // Under neutral braking, do not speed up the inside wheel to kill yaw.
+ // Retain active heading correction for autopilot and near-tip recovery.
+ if(!auto&&!demand&&!steer&&!r.sideRock?.air&&!r.foreRock?.air){
+  lMin=Math.max(lMin,Math.min(0,left));lMax=Math.min(lMax,Math.max(0,left));
+  rMin=Math.max(rMin,Math.min(0,right));rMax=Math.min(rMax,Math.max(0,right));
+ }
  let offset=clamp(steer/scale,(lMin-rMax)/2,(lMax-rMin)/2);
+ // When both treads should accelerate the same way, ramp their errors
+ // together. Prioritizing yaw here would reverse the inner tread at
+ // launch, even with both target speeds positive.
+ const dl=lTarget-left,dr=rTarget-right;
+ if(!auto&&u.tank&&steer&&lTarget*rTarget>0&&dl*lTarget>0&&dr*rTarget>0){
+  const progress=Math.min(1,((dl>0?lMax:lMin)-left)/dl,((dr>0?rMax:rMin)-right)/dr);
+  offset=(left-right+(dl-dr)*progress)/2;
+ }
  let v=clamp(demand/scale,Math.max(lMin-offset,rMin+offset),Math.min(lMax-offset,rMax+offset));
  r.wheelL+=(v+offset)*dt/wheelRadius;r.wheelR+=(v-offset)*dt/wheelRadius;
  r.omega=offset/half;r.a+=r.omega*dt;
  r.vx=f*v-h*side;r.vz=h*v+f*side;
+ sampleDriver(s,r,auto,power,forward,f,h,driveSpeed);
 }
 // A raised side roller can clip an exposed stack outside the scoring
 // guides, even when the gap between the jaws is clear. Test the actual
@@ -1185,6 +1445,7 @@ function limitLift(s,r){
   const closing=-(r.vx-m.vx-r.omega*(center.z-r.z))*nx-(r.vz-m.vz+r.omega*(center.x-r.x))*nz;
   // Below the lip it is the fixed goal that absorbs the blow.
   const tipSpeed=center.y<g.h?closing:closing*clawTipTransfer;
+  noteDriveImpact(r,-nx,-nz,impulse);
   strikeTower(g,-nx,-nz,tipSpeed,center.y,r.id);
   r.vx+=nx*impulse;r.vz+=nz*impulse;
   r.x+=nx*(contactRadius-d);r.z+=nz*(contactRadius-d);
@@ -1208,8 +1469,7 @@ function mechanisms(s,r,u){
  const target=command>0?maxLift:command<0?0:clamp(r.liftTarget,0,maxLift);
  const power=Math.abs(command)||1;
  const rate=spec.rate;
- r.lift=r.model==='botty-d'?advanceCommunityLift(spec,r.lift,target,power*rate):
-  hasFourBar(r)?advanceNovLift(r.lift,target,power*(rate||1)):approach(r.lift,target,(rate||24)*power);
+ r.lift=hasFourBar(r)?advanceNovLift(r.lift,target,power*(rate||1)):approach(r.lift,target,(rate||24)*power);
  // Releasing a manual command holds its height. Presets keep their target.
  r.liftTarget=command?r.lift:target;
  r.claw=approach(r.claw,clamp(r.clawTarget,0,1),pneumatic(r)?(spec.stroke===50?6.5:9):spec.motorJaw?4.4:3.2);
@@ -1236,9 +1496,11 @@ function mechanisms(s,r,u){
  // Finishing a reverse transfer must not also eject a second item held in front.
  if(through&&rollers>=0)r.returnLock=false;
  const eject=(u.intake||r.rollerMotor)<0&&(!through||!r.feed&&!r.returnLock);
+ const closing=r.claw<previousJaw;
+ const settling=jawOnly(r)&&!rollers&&previousId&&r.seatTime>0;
  if((r.pin||r.cup)&&(eject||r.claw>.8&&r.clawTarget>.8)){
   release(s,r,rollers<0&&!jawOnly(r));
- }else if(!handlingPiece&&(rollers>0||r.claw<previousJaw)&&!r.pickupLock&&r.lift<=1.8&&!r.captureLock&&!(r.cup&&r.pin)&&!(u.jaw>0)){
+ }else if(!handlingPiece&&(rollers>0||closing||settling)&&!r.pickupLock&&r.lift<=1.8&&!r.captureLock&&!(r.cup&&r.pin)&&!(u.jaw>0)){
   // Include glancing contacts outside the opening for deflection only.
   const p=pickupTarget(s,r)||(rollers>0&&!jawOnly(r)&&nearest(s.parts,r,v=>
    legalSide(s,r,v)&&pickupType(r,v)&&inClaw(r,v).forward>0,12));
@@ -1247,7 +1509,15 @@ function mechanisms(s,r,u){
    // The jaw has no powered conveyor. The driver has to surround the piece.
    if(!u.release&&insidePneumatic(r,p)){
     r.clawTarget=.12;
-    if(r.claw<.35)capture(s,r,p);
+    // Pads need a settled grip just like an unpowered match load.
+    // Measure at the wrist so a fast spin cannot grab a passing stack.
+    const vx=r.vx-r.omega*(p.z-r.z)+r.wristVx-p.vx;
+    const vz=r.vz+r.omega*(p.x-r.x)+r.wristVz-p.vz;
+    if(r.claw<.35&&!p.rock&&Math.hypot(vx,vz)<6&&(rollers>0||closing||previousId===p.id)){
+     r.guiding=p.id;
+     r.seatTime=(previousId===p.id?r.seatTime||0:0)+dt;
+     if(r.seatTime>=.05)capture(s,r,p);
+    }
    }else if(rollers>0&&!r.pin&&!r.cup)r.clawTarget=1;
   }else if(p&&rollers<=0&&!hasFixedRollers(r)&&(!backsForCup(r)||type!=='cup')){
    // Closing by hand works only if the upright object is already between the jaws.
@@ -1257,9 +1527,13 @@ function mechanisms(s,r,u){
    stepRollers(s,r,u,p,previousId);
   }
  }
+ if(!rollers&&hasSideRollers(r)&&r.lift<=1.8)for(const p of s.parts){
+  if(p.angle!==null||p.air||p.y>.15||Math.abs(p.x-r.x)>12||Math.abs(p.z-r.z)>12)continue;
+  stepRollers(s,r,u,p,previousId,true);
+ }
  if(through)stepThroughFeed(s,r,u,rollers,previousId);
  if(!r.guiding)r.seatTime=0;
- if(isNov(r))stepFeed(s,r,u);
+ if(isNov(r))stepFeed(s,r,r.ai&&r.profile&&r.aiFeed?{feed:true}:u);
  const t=rearSwitch(s,r);
  r.toggleContact=t?t.q:-1;
  if(isNov(r)){
@@ -1291,13 +1565,13 @@ function mechanisms(s,r,u){
 }
 function indexSwitches(s){
  for(let t of s.switches){
-  const dir=t.ram?-1:t.flap||Math.sign(t.drive);
+  const dir=toggleOrientation(t)*(t.ram?-1:t.flap||Math.sign(t.drive));
   t.drive=0;t.delay=Math.max(0,t.delay-dt);
   if(!dir){t.travel=approach(t.travel,0,5);continue}
   // A struck bar coasts to its next detent even if the robot backs off.
   t.travel+=dir*dt/(t.ram ? .20 : t.flap ? .21 : .36);
   if(Math.abs(t.travel)<1)continue;
-  t.c='YRB'[('YRB'.indexOf(t.c)+dir+3)%3];t.delay=.08;t.travel=0;t.ram=false;delete t.flap;
+  t.c=toggleColor(t,dir);t.delay=.08;t.travel=0;t.ram=false;delete t.flap;
   for(let r of s.bots)if(r.toggleContact===t.q){
    r.togglePulse=0;tell(r,colorName[t.c]+' toggle')
   }
@@ -1308,7 +1582,12 @@ function stepFieldMotion(s){
  for(const r of s.bots){
   if(s.phase==='auto'){
    const k=r.c==='R'?1:-1,over=(r.x-r.z)*k+r.rad*Math.SQRT2;
-   if(over>0){r.x-=over*k/2;r.z+=over*k/2}
+   if(over>0){
+    r.x-=over*k/2;r.z+=over*k/2;
+    // Slide along the line without storing velocity through it.
+    const into=Math.max(0,(r.vx-r.vz)*k)*k/2;
+    r.vx-=into;r.vz+=into;
+   }
   }
  }
  // Project the cutouts and hard stops after the engine impulse solve.
@@ -1381,6 +1660,7 @@ function tick(s,inputs){
  if(s.paused||s.phase==='done')return;
  if(s.mode!=='test')s.time=Math.max(0,s.time-dt);
  s.elapsed+=dt;
+ const plans=s.phase==='auto'&&typeof autonRoutes!=='undefined'&&autonRoutes.get(s);
  for(let r of s.bots){
   r.delay=Math.max(0,r.delay-dt);r.ttl-=dt;
   r.prevX=r.x;r.prevZ=r.z;r.prevVx=r.vx;r.prevVz=r.vz;
@@ -1392,7 +1672,8 @@ function tick(s,inputs){
    const p=pickupTarget(s,r);
    r.readyCup=p&&pickupType(r,p)==='cup'?p.id:0;
   }
-  drive(s,r,s.phase==='auto'||r.ai?{}:inputs[r.id]||{});
+  const plan=plans?.[r.id];
+  drive(s,r,plan?autonStep(s,r,plan):s.phase==='auto'||r.ai?{}:inputs[r.id]||{});
  }
  stepFieldMotion(s);
  const drill=s.collisionDrill;
@@ -1403,7 +1684,8 @@ function tick(s,inputs){
   const f=Math.cos(r.a),h=Math.sin(r.a);
   r.backing=(r.x-r.prevX)*f+(r.z-r.prevZ)*h<-.25*dt&&r.vx*f+r.vz*h<-.25;
   stepStability(r);
-  mechanisms(s,r,s.phase==='auto'||r.ai?{}:inputs[r.id]||{});
+  mechanisms(s,r,plans?.[r.id]?.input??(s.phase==='auto'||r.ai?{}:inputs[r.id]||{}));
+  noteDriveTilt(r);
  }
  const tower=s.towerDrill;
  if(tower?.qual86&&tower.approach===undefined&&s.goals[tower.goal].sway){
@@ -1417,8 +1699,11 @@ function tick(s,inputs){
  indexSwitches(s);
  if(s.mode!=='test'&&s.time<1e-7){
   if(s.phase==='auto'){
-   let v=scores(s),diff=v.R.total-v.B.total;
-   s.bonus={R:diff>0?12:diff?0:6,B:diff<0?12:diff?0:6};
+   const v=s.autonResult=autonomousResult(s),diff=v.R-v.B;
+   const redFoul=v.awp.R.violation,blueFoul=v.awp.B.violation;
+   s.bonus=redFoul||blueFoul?{R:redFoul?0:12,B:blueFoul?0:12}:
+    {R:diff>0?12:diff?0:6,B:diff<0?12:diff?0:6};
+   if(plans)for(const r of s.bots)if(plans[r.id])endAuton(r,plans[r.id]);
    s.phase='drive';s.time=105;
   }else {
    s.time=0;settleAtBuzzer(s);s.phase='done';

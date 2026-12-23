@@ -73,6 +73,9 @@ function stepTowers(s){
    p.air={yaw:q.angle,lean:q.theta,tumble:q.omega,shed:true};
   }
   const r=s.bots.find(b=>b.id===q.bot);
+  // SG9/10. Record the robot that actually dislodged a placed object.
+  // A rocking tower or a loss on the robot's own alliance goal is legal.
+  if(s.phase==='auto'&&r&&g.c!==r.c)(s.autonViolations??={})[r.c]=true;
   if(r)tell(r,'Tower hit · '+pieces.length+(pieces.length===1?' piece fell':' pieces fell'));
   delete g.sway;
  }
@@ -290,11 +293,11 @@ function stepTipping(s){
    if(p.rock.theta===0)delete p.rock;
   }
   if(!fall){
-   if(p.angle!==null&&p.y===0){
+   if(p.angle!==null&&p.y===0&&!p.vy&&(p.vx||p.vz)){
     // The field drag already damps rolling. Sliding along the axle loses
     // speed faster than rolling across it.
     const f=Math.cos(p.angle),h=Math.sin(p.angle);
-    const slide=(p.vx*f+p.vz*h)*(1-Math.exp(-3*dt));
+    const slide=(p.vx*f+p.vz*h)*(1-Math.exp(-pieceSurface(p).axial*dt));
     p.vx-=f*slide;p.vz-=h*slide;
    }
    continue;

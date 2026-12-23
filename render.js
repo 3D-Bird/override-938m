@@ -499,7 +499,7 @@ function renderer(canvas){
   for(let i=0;i<4;i++){
    let t=s.switches[i],a=(1-i)*-pi/2;
    if(actual){
-    const [x,z]=dirs[i],angle=('YRB'.indexOf(t.c)+t.travel)*(i<2?1:-1)*2*pi/3;
+    const [x,z]=dirs[i],angle=('YRB'.indexOf(t.c)+t.travel)*toggleOrientation(t)*2*pi/3;
     batch('switch'+i,x*71.55,13.2,z*71.55,Math.atan2(z,x),angle);continue
    }
    draw(m.rail,0,0,0,-a);

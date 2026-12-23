@@ -4,6 +4,8 @@
 
 An unofficial browser simulator for V5 Override. Choose a robot, set the match loads and starting position, then practice a 1v1 or 2v2 match. **Skills** records your last five runs so you can replay them and trace your route. **Test** lets you practice pickups, scoring, and wall toggles without a clock.
 
+Use the autonomous planner to create a route or pick a preset. In 2v2 practice, choose a partner strategy and starting wall, then select the opposing teams.
+
 ## Controls
 
 Choose **Settings → Keyboard controls** to change a key. Select its current assignment, press a replacement, then choose **Apply keys**. Assigning a key that's already in use swaps the two bindings.
@@ -16,8 +18,8 @@ Choose **Settings → Keyboard controls** to change a key. Select its current as
 | Intake / eject | E / H | R2 / R1 |
 | Open / close claw | O / P | D-pad up / down |
 | Score / drop | X or Space / B | X / B |
-| Flip pin / cup on Classic | F / R | D-pad left / right |
-| Match load on Classic | L | Y |
+| Flip pin / cup on Roller Claw Cascade | F / R | D-pad left / right |
+| Match load on Roller Claw Cascade | L | Y |
 | Camera / pause | C / Esc | On-screen controls |
 
 For a V5 controller, turn it off and connect a micro-USB data cable. Leave it on the charging screen, focus the game, and press a button other than Power. Open the controller panel to test the sticks and adjust mappings. Xbox controllers are supported too. The in-game guide shows controls for the selected robot.
@@ -49,6 +51,6 @@ Open [localhost:8000](http://localhost:8000/). The game loads both geometry file
 - `models.js` describes the field and robots. The two `geometry-*.bin` files contain the compressed meshes used by `render.js`.
 - `network.js` handles peer-to-peer matches. The replay scripts implement Skills playback and path visualization.
 
-The simulator uses [cannon-es](https://github.com/pmndrs/cannon-es) 0.20.0. Its MIT license notice is included in `cannon-es.js`. Robot references and credits are listed in `community.js`. Scores, dimensions, and robot behavior are practice estimates.
+The simulator uses [cannon-es](https://github.com/pmndrs/cannon-es) 0.20.0. Its MIT license notice is included in `cannon-es.js`. Scores, dimensions, and robot behavior are practice estimates.
 
-This GitHub release corresponds to simulator build `f99005f5`. The Netlify version is updated separately.
+This GitHub release corresponds to simulator build `4b979674`. The Netlify version is updated separately.
