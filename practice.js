@@ -103,7 +103,7 @@ function practicePlan(s,r,m,profile){
   // Take a short raid between loader runs. Re-evaluate after a change of
   // possession, and leave other bars for the partner while crossing.
   const away=home(bar.q)!==r.c;
-  const raid=roam&&!ours&&away&&time>33&&(m.raidAfter||0)<=s.elapsed;
+  const raid=roam&&m.plan?.kind!=='load'&&!ours&&away&&time>33&&(m.raidAfter||0)<=s.elapsed;
   if(!late&&m.coolWall===bar&&s.elapsed<m.coolUntil)continue;
   if(ours&&(!urgent||(!late&&!x&&!roam&&!(homeRun&&homeBar))||m.breakUntil>s.elapsed))continue;
   if(!ours&&!homeBar&&!late&&!(x&&yellows>=3)&&!raid)continue;
@@ -300,6 +300,12 @@ function practiceDrive(s,r,profile=practiceProfile(r.profile)){
  if(kind==='ram'||kind==='guard'){
   if(m.wallTarget!==t){m.wallTarget=t;m.wallTime=0}
   m.wallTime+=dt;
+  // Reassess a stalled opponent outside flipping range. A live closing
+  // contest still takes priority, even when both drivetrains are stopped.
+  if(!duel&&kind==='guard'&&m.wallTime>9&&s.time<=profile.guard&&
+     dist(challenger,t)>18&&Math.hypot(challenger.vx,challenger.vz)<2){
+   m.breakUntil=s.elapsed+1.4;m.next=0;m.wallTime=0;
+  }
   // Break away and take a scoring cycle after an extended midfield battle.
   if(m.wallTime>12&&s.phase==='drive'&&s.time>profile.guard&&!t.ram){
    m.coolWall=t;m.coolUntil=s.elapsed+10;m.wallTime=0;m.next=0;

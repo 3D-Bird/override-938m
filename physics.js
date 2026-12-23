@@ -27,6 +27,8 @@ const tire=r=>robotSpec(r).wheelRadius||wheelRadius;
 // Assume a blue (600 rpm) cartridge unless a team measurement replaces it.
 const maxRpm=r=>isNov(r)?600*36/84:(robotSpec(r).rpm||360);
 const topSpeed=r=>maxRpm(r)/60*2*pi*tire(r);
+const jawControlRate=r=>isNov(r)?novJawRate:3.2;
+const rollerRate=r=>isNov(r)?novClawSpeed:2*pi*3.5;
 const approach=(v,target,rate)=>v+clamp(target-v,-rate*dt,rate*dt);
 const home=q=>q<2?'R':'B';
 const opposite=c=>c==='R'?'B':'R', colorName={R:'Red',B:'Blue',Y:'Yellow'};
@@ -221,7 +223,7 @@ function stepLoadContact(s,l,nearby){
  if(hit){
   const {r,m,overlap,gap,side,closing,sweep,powered}=hit;
   if(m&&(powered||d.vx||d.vz)){
-   const [a,b]=powered?rollerPull(pair,m,overlap,gap,side,closing,sweep):[0,0];
+   const [a,b]=powered?rollerPull(r,pair,m,overlap,gap,side,closing,sweep):[0,0];
    // The back of the claw stops a coasting load even after power is
    // cut. Resolve existing penetration without adding launch speed.
    const along=Math.max(a,closing-Math.max(0,gap)/dt);
@@ -396,7 +398,7 @@ function pickupMouth(r){
  if(hasFixedRollers(r))return {x:reach+2.28,z:1.29,depth:3.1,radius:.87};
  if(hasFloorFeed(r))return {x:reach+1.32,z:1.18,depth:2.7,radius:.71};
  const four=hasFourBar(r),spec=four?NOV:ROBOT;
- const angle=four?spec.gripAngle+.65*(r.claw-.12):r.claw*.56;
+ const angle=four?novJawAngle(r.claw):r.claw*.56;
  const a=spec.rollerX-spec.hinge,b=spec.rollerZ-spec.hingeOffset;
  const c=Math.cos(angle),h=Math.sin(angle);
  return {x:reach-spec.reach+spec.hinge+c*a-h*b,z:spec.hingeOffset+h*a+c*b,radius:1};
@@ -461,9 +463,9 @@ function insidePneumatic(r,p){
 }
 // Surface speed and traction are shared by loose and match-loaded pieces.
 // Return the bounded change in velocity in the claw's local frame.
-function rollerPull(pair,m,overlap,gap,side,closing,sweep){
+function rollerPull(r,pair,m,overlap,gap,side,closing,sweep){
  const edge=clamp(Math.abs(side)/m.z,0,1);
- const speed=2*pi*3.5*m.radius;
+ const speed=rollerRate(r)*m.radius;
  const traction=(pair?285:390)*clamp(.32+overlap*2,.32,1)*(1-.48*edge);
  const a=closing-clamp(15*gap,-speed,speed);
  const b=sweep-clamp(17*side,-speed*.8,speed*.8);
@@ -492,7 +494,9 @@ function stepRollers(s,r,u,p,previousId,passive=false){
  if(passive&&inside)return;
  if(inside&&!u.release){
   r.clawTarget=.12;
-  if(!feed){
+  // The 938M motor already advances the jaws once per tick. Adding a
+  // second squeeze here would exceed the direct-drive speed on contact.
+  if(!feed&&!isNov(r)){
    // Centered pieces pass between open tires the longest. Blend toward
    // the existing quick squeeze as approach speed rises (inches/s).
    // A rim clear of the centerline gets no extra closure.
@@ -531,7 +535,7 @@ function stepRollers(s,r,u,p,previousId,passive=false){
   rockInClaw(p,r.a+Math.atan2(-side,-gap),tipSpeed/limit);
  // Grip rises as the soft tire compresses. Limit relative acceleration
  // as well as tread speed so a heavy pair can slip before being seated.
- impulse(...rollerPull(p.stack.length>1,m,overlap,gap,side,closing,sweep));
+ impulse(...rollerPull(r,p.stack.length>1,m,overlap,gap,side,closing,sweep));
  // Contact must be continuous with the SAME piece, including after
  // snapshot restore. A first touch or a fly-by cannot latch it.
  const seated=!u.release&&!p.rock&&r.claw<.35&&Math.abs(gap)<.46&&off<.42&&Math.hypot(closing,sweep)<8;
@@ -566,7 +570,7 @@ function canScore(s,r,g,count){
 // Release the actual rigid assembly. Inherit translation, yaw and the
 // measured velocity of the linkage relative to the chassis.
 function freeAssembly(s,r,stack,center,eject=false,vy=r.wristVy||0){
- const kick=eject?27:0;
+ const kick=eject?(isNov(r)?rollerRate(r)*pickupMouth(r).radius:27):0;
  const vx=r.vx-r.omega*(center.z-r.z)+(r.wristVx||0)+kick*Math.cos(r.a);
  const vz=r.vz+r.omega*(center.x-r.x)+(r.wristVz||0)+kick*Math.sin(r.a);
  loose(s,center.x,center.z,stack,null,Math.max(0,center.y-halfPiece),vx,vz);
@@ -1649,7 +1653,8 @@ function mechanisms(s,r,u){
  const transferring=r.feed?.phase==='intake'||r.feed?.phase==='through';
  if(transferring)r.liftTarget=0;
  const command=!u.release&&!transferring?clamp(u.lift||0,-1,1):0;
- if(u.jaw&&!u.release&&!hasFixedRollers(r))r.clawTarget=pneumatic(r)?Number(u.jaw>0):clamp(r.claw+clamp(u.jaw,-1,1)*3.2*dt,0,1);
+ const jawRate=jawControlRate(r);
+ if(u.jaw&&!u.release&&!hasFixedRollers(r))r.clawTarget=pneumatic(r)?Number(u.jaw>0):clamp(r.claw+clamp(u.jaw,-1,1)*jawRate*dt,0,1);
  const maxLift=robotSpec(r).liftMax;
  const target=command>0?maxLift:command<0?0:clamp(r.liftTarget,0,maxLift);
  const power=Math.abs(command)||1;
@@ -1657,7 +1662,7 @@ function mechanisms(s,r,u){
  r.lift=hasFourBar(r)?advanceNovLift(r.lift,target,power*(rate||1)):approach(r.lift,target,(rate||24)*power);
  // Releasing a manual command holds its height. Presets keep their target.
  r.liftTarget=command?r.lift:target;
- r.claw=approach(r.claw,clamp(r.clawTarget,0,1),pneumatic(r)?(spec.stroke===50?6.5:9):spec.motorJaw?4.4:3.2);
+ r.claw=approach(r.claw,clamp(r.clawTarget,0,1),pneumatic(r)?(spec.stroke===50?6.5:9):spec.motorJaw?4.4:jawRate);
  if(hasFourBar(r)){
   // Feed the accepted displacement to the spring, not the stalled motor.
   limitLift(s,r);
@@ -1672,7 +1677,7 @@ function mechanisms(s,r,u){
  const rollers=u.release&&r.lift>0?0:Math.sign(u.intake||r.rollerMotor||r.rollerPulse);
  r.rollerDrive=rollers;
  r.openingJaw=u.jaw>0&&!hasFixedRollers(r);
- r.rollerAngle+=rollers*dt*2*pi*3.5;
+ r.rollerAngle+=rollers*dt*rollerRate(r);
  r.rollerPulse=approach(r.rollerPulse,0,1);
  if(rollers<=0)r.pickupLock=false;
  if(hasFixedRollers(r)&&r.captureLock>0&&!r.pin&&!r.cup&&!rollers)r.rollerAngle-=dt*2*pi*2;

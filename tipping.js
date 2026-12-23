@@ -146,7 +146,8 @@ function rightCup(s,r,u,rollers){
  const yaw=Math.atan2(Math.sin(p.angle-r.a),Math.cos(p.angle-r.a));
  p.angle=r.a+approach(yaw,0,5.5);
  const reach=novReach(novTravel(r));
- const x=approach(forward,reach+halfPiece*lean,25),z=approach(side,0,19);
+ const treadSpeed=rollerRate(r)*pickupMouth(r).radius;
+ const x=approach(forward,reach+halfPiece*lean,treadSpeed),z=approach(side,0,19);
  p.x=r.x+f*x-h*z;p.z=r.z+h*x+f*z;
  p.vx=r.vx;p.vz=r.vz;p.spin=0;
  p.rad=rimRadius+(2.35-rimRadius)*lean;

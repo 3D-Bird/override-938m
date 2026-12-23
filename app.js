@@ -218,6 +218,7 @@ function novGuide(){
  <p>Lower the lift with <b>${padText('k')}</b> or <b>${keyText('k')}</b>. Back up to a tipped pin and hold <b>${padText('g')}</b> or <b>${keyText('g')}</b>. The rollers feed one pin to the flipper. Wait for the ready prompt, then press <b>${padText('f')}</b> or <b>${keyText('f')}</b>. The rear intake ignores cups and upright pieces.</p>
  <p>An open claw lets the pin fall through. A closed, empty claw catches it. A held cup can catch a pin to form a stack.</p>
  <span class="label">FRONT CLAW</span>
+ <p>The jaws and side rollers each run at ${novClawRpm} RPM with direct drive. You can open or close the jaws while the rollers spin.</p>
  <p>To right a tipped cup, lower the empty claw and drive up until the front rollers straddle the cup. Hold <b>${padText('e')}</b> and reverse with <b>${padText('s')}</b>, or hold <b>${keyText('e')} + ${keyText('v')}</b>. Keep backing up until the cup stands upright in the claw. A pin can wait on the flipper during the pickup. Try <b>Test</b> → <b>Right a cup</b>.</p>
  <p>Slow down and center an upright cup, pin or intact stack between the rollers. Hold <b>${padText('e')}</b> or <b>${keyText('e')}</b> until the claw grips it. Use <b>${padText('eject')}</b> to eject. The robot can carry one cup and one pin, including a staged pin.</p>
  <p>On the keyboard, press <b>${keyText('r')}</b> to flip the cup and <b>${keyText('l')}</b> to load at your corner.</p>

@@ -9,6 +9,14 @@ function novAngle(lift){
 // the linkage at constant shaft speed and derive the carriage height.
 const novLiftInputRpm=100,novLiftRatio=84/12;
 const novLiftRate=novLiftInputRpm*2*Math.PI/(60*novLiftRatio);
+// 938M has 1:1 drives on the opposing jaws and on the side rollers.
+// Each jaw sweeps 0.65 radians between its stops. The roller spins
+// relative to the jaw, independently of the opening command.
+const novClawRpm=200,novJawTravel=.65;
+const novClawSpeed=novClawRpm*2*Math.PI/60;
+const novJawRate=novClawSpeed/novJawTravel;
+const novJawAngle=opening=>NOV.gripAngle+novJawTravel*(opening-.12);
+
 function advanceNovLift(lift,target,power){
  if(lift===target)return target;
  const angle=novAngle(lift),remaining=novAngle(target)-angle;
@@ -134,7 +142,7 @@ function drawNovJaw(r,dx,lift,mount){
  // bearing centres, then orbit each roller and its motor sprocket together.
  for(let i=0;i<2;i++){
   const sign=i?-1:1;
-  const open=sign*(NOV.gripAngle+.65*((r.claw??.12)-.12)),c=Math.cos(open),s=Math.sin(open);
+  const open=sign*novJawAngle(r.claw??.12),c=Math.cos(open),s=Math.sin(open);
   const x=dx+hinge,z=sign*hingeOffset;
   mount('jaw'+i,x,lift,z,open);
   for(const key of ['roller'+i,'motor'+i]){

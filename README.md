@@ -54,4 +54,4 @@ Open [localhost:8000](http://localhost:8000/). The game loads both geometry file
 
 The simulator uses [cannon-es](https://github.com/pmndrs/cannon-es) 0.20.0. Its MIT license notice is included in `cannon-es.js`. Scores, dimensions, and robot behavior are practice estimates.
 
-This GitHub release corresponds to simulator build `2b5b3bce`. The Netlify version is updated separately.
+This GitHub release corresponds to simulator build `876333de`. The Netlify version is updated separately.

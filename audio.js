@@ -99,7 +99,7 @@ function createRobotAudio(){
   previous=sample;
   const change=(key,full)=>unit(Math.abs(sample[key]-old[key])/(delta*full));
   const drive=(change('l',pi2*6)+change('r',pi2*6))/2;
-  const lift=change('lift',24),claw=change('claw',3.2),roller=Math.max(change('intake',pi2*3.5),change('feed',pi2*4)),toggle=Math.max(change('toggle',pi2*3),change('flip',4));
+  const lift=change('lift',24),claw=change('claw',jawControlRate(r)),roller=Math.max(change('intake',rollerRate(r)),change('feed',pi2*4)),toggle=Math.max(change('toggle',pi2*3),change('flip',4));
   motor(0,now,.49+1.25*drive,.18*Math.sqrt(drive));
   motor(1,now,.6+lift*(sample.lift>old.lift?.92:.64),.125*lift);
   motor(2,now,.71+.64*roller,.13*roller);
