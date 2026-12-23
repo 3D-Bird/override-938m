@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="form-action 'none'; base-uri 'none'; object-src 'none'">
+  <meta name="theme-color" content="#0a111c">
+  <title>Override · Team 938M</title>
+  <style>
+    * { box-sizing: border-box }
+    :root { color-scheme:dark; --orange:#ff782e; --line:#3a495e; --muted:#b8c8da }
+    body { margin:0; min-height:100vh; min-height:100svh; display:flex; flex-direction:column;
+      background:radial-gradient(ellipse at 75% 46%,#20364e 0%,transparent 54%),linear-gradient(115deg,#101d2c,#080e17 64%);
+      color:#f5f8ff; font:1rem "Segoe UI",Arial,sans-serif }
+    body::before { content:""; position:fixed; inset:0; pointer-events:none;
+      background:linear-gradient(90deg,#acccff0c 1px,transparent 1px),linear-gradient(#acccff0c 1px,transparent 1px);
+      background-size:48px 48px; mask-image:linear-gradient(90deg,#000,transparent 74%) }
+    header,footer,main { position:relative; display:flex; justify-content:space-between; align-items:center }
+    header,footer { margin:clamp(1.4rem,5vh,4rem) 5.3vw; gap:1rem }
+    .brand,.tag,footer { display:flex; align-items:center; gap:.8rem; font:700 .87rem Consolas,monospace; letter-spacing:.12em; color:var(--muted) }
+    .brand b { font:italic 900 1.55rem Arial,sans-serif; color:white; letter-spacing:-.06em }
+    .brand span { border-left:1px solid var(--line); padding:.15rem 0 .15rem 1rem }
+    .brand svg { width:2.45rem; color:var(--orange) }
+    .tag { color:#ff995d }
+    .tag::before { content:""; width:2rem; height:3px; background:var(--orange) }
+    header .team { font:italic 900 1.4rem Arial,sans-serif; letter-spacing:-.04em }
+    main { flex:1; margin:0 0 0 7vw; padding:2rem 0 }
+    section { width:min(36vw,29rem); z-index:1 }
+    h1 { font:italic 1000 min(6.8vw,5.45rem)/1 "Arial Black","Segoe UI",Arial,sans-serif; margin:.7rem 0 2.5rem -.04em;
+      letter-spacing:-.075em; transform:scaleX(.89); transform-origin:left }
+    h1 span { color:var(--orange) }
+    form { width:96%; max-width:25rem }
+    label { display:block; font-weight:600; margin-bottom:.65rem }
+    .input { display:flex; align-items:center; padding-left:1rem; background:#09111edd; border:1px solid #556980; border-radius:.6rem; color:var(--muted) }
+    .input:focus-within { border-color:var(--orange); box-shadow:0 0 0 3px #ff782e26 }
+    .input svg { width:1.3rem; flex-shrink:0 }
+    input,button { font:inherit; border:0; color:inherit; background:none }
+    input { padding:1rem .7rem; min-width:0; flex:1; outline:0; color:white; font-size:1.05rem; letter-spacing:.025em }
+    input::placeholder { color:#acbbcc; letter-spacing:0 }
+    button { cursor:pointer; font-weight:650; border-radius:.5rem }
+    button:focus-visible { outline:2px solid white; outline-offset:2px }
+    #toggle { padding:.7rem .95rem; font-size:.91rem }
+    #toggle:hover { color:#fff }
+    #enter { display:block; width:100%; margin-top:1rem; height:3.45rem; font-size:1.1rem; font-weight:750;
+      color:#1c0c04; background:linear-gradient(110deg,#ff9149,#ff6a26); border:1px solid #ff9b62 }
+    #enter:hover { filter:brightness(1.1) }
+    #enter:disabled { cursor:progress; opacity:.84 }
+    #message { margin:.85rem 0 0; min-height:2.7em; color:var(--muted); font-size:.96rem; line-height:1.35 }
+    #message.error { color:#ffb592 }
+    #track { position:absolute; right:0; width:59vw; max-height:76vh; overflow:visible; pointer-events:none }
+    footer { font-weight:500; letter-spacing:.085em }
+    @media (max-width:800px) {
+      .brand span { display:none }
+      main { margin:0 7vw; justify-content:center }
+      section { width:min(100%,26rem) }
+      #track { position:fixed; width:100%; opacity:.13; bottom:0 }
+      h1 { font-size:min(15vw,4.4rem); margin-bottom:2rem }
+      form { width:100% }
+      footer { font-size:.78rem; justify-content:center }
+      footer span:last-child { display:none }
+    }
+    @media (max-height:550px) { main { padding:1rem 0 } h1 { margin-bottom:1rem } footer { display:none } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><svg aria-hidden="true" viewBox="0 0 46 37"><path fill="currentColor" d="M0 2h10l12 20L34 2h11L25 35h-7zM15 2h14l-7 12z"/></svg><b>V5</b><span>ROBOTICS SIMULATOR</span></div>
+    <div class="team">938M</div>
+  </header>
+  <main>
+    <svg id="track" viewBox="0 0 820 630" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="grid" patternUnits="userSpaceOnUse" width="80" height="80">
+          <path d="M80 0H0V80" stroke="#97bee6" stroke-width="1.5" opacity=".55"/>
+          <circle r="3.5" fill="#c3e3ff"/>
+        </pattern>
+        <linearGradient id="floor" x2="1" y2="1"><stop stop-color="#304861"/><stop offset="1" stop-color="#0c1c2e"/></linearGradient>
+        <linearGradient id="wall"><stop stop-color="#7198ba"/><stop offset=".47" stop-color="#192d42"/><stop offset="1" stop-color="#436887"/></linearGradient>
+        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+        <g id="post">
+          <ellipse rx="15" ry="9" fill="#0b1624" stroke="currentColor" stroke-width="2"/>
+          <path d="M-10 0V-22H10V0Q0 9-10 0Z" fill="currentColor" fill-opacity=".55" stroke="currentColor"/>
+          <ellipse cy="-22" rx="10" ry="6" fill="#16273b" stroke="currentColor" stroke-width="3"/>
+        </g>
+        <path id="route" d="M39 272H105Q145 272 145 232V165Q145 130 183 130H278Q308 130 308 163V250Q308 292 348 292H414"/>
+      </defs>
+      <g transform="matrix(.82 .47 -.73 .58 380 54)">
+        <path d="M-40 0H520M-40 480H520M0-40V520M480-40V520" stroke="#8eaecd" stroke-dasharray="8 7" opacity=".6"/>
+        <path d="M10 494H484V12" stroke="#030b17" filter="url(#glow)" stroke-width="35" opacity=".8"/>
+        <rect width="480" height="480" fill="url(#floor)" stroke="#93b3d1" stroke-width="5"/>
+        <rect width="480" height="480" fill="url(#grid)"/>
+        <g stroke-width="2">
+          <path d="M0 160H80V320H0Z" fill="#ff732a" fill-opacity=".19" stroke="#ff9456"/>
+          <path d="M480 160H400V320H480Z" fill="#3f9cff" fill-opacity=".22" stroke="#75c7ff"/>
+          <path d="M240 0V480M0 240H480" stroke="#a9c9e5" stroke-dasharray="10 8" opacity=".66"/>
+          <circle cx="240" cy="240" r="43" stroke="#8db0ce"/><circle cx="240" cy="240" r="33" stroke="#a0c9ee"/>
+          <path d="M25 25H83M25 25V83M455 25H397M455 25V83M25 455H83M25 455V397M455 455H397M455 455V397" stroke="#94b6d4" stroke-width="5"/>
+        </g>
+        <use href="#route" stroke="#ff791c" stroke-width="12" filter="url(#glow)"/>
+        <use href="#route" stroke="#ff8d40" stroke-width="5" stroke-dasharray="10 8" stroke-linecap="round"/>
+        <g fill="#ff782e" stroke="#ffcb93" stroke-width="3"><circle cx="39" cy="272" r="10"/><circle cx="414" cy="292" r="10"/></g>
+        <circle cx="414" cy="292" r="22" stroke="#ffa15d" stroke-width="2"/>
+      </g>
+      <path d="M30 332 423 558 774 280V300L423 579 30 352Z" fill="url(#wall)" stroke="#7c9ab6" stroke-width="2"/>
+      <path d="M30 332V306L380 28 774 254V280M30 306 423 532 774 254M423 532V558M380 28V54" stroke="#92b6d4" stroke-width="2.4"/>
+      <path d="M31 332 423 558 774 280M30 306 423 532 774 254" stroke="#aed2f5" stroke-width="3"/>
+      <g color="#ff9656"><use href="#post" x="391" y="178"/><use href="#post" x="217" y="314"/><use href="#post" x="340" y="384"/></g>
+      <g color="#6cbbff"><use href="#post" x="535" y="260"/><use href="#post" x="596" y="339"/><use href="#post" x="412" y="484"/></g>
+      <g stroke="#b2cdeb" stroke-width="2" opacity=".65"><path d="M193 394 193 422M290 452V480M556 427V453M651 351V377"/></g>
+    </svg>
+    <section>
+      <div class="tag">TEAM PRACTICE</div>
+      <h1>OVER<span>RIDE</span></h1>
+      <form id="gate" method="post">
+        <label for="password">Team password</label>
+        <div class="input">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></svg>
+          <input id="password" type="password" placeholder="Enter password" autocomplete="current-password" required autocapitalize="none" spellcheck="false" maxlength="128" aria-describedby="message" autofocus>
+          <button id="toggle" type="button" aria-label="Show password">Show</button>
+        </div>
+        <button id="enter" type="submit" disabled>Open simulator</button>
+        <p id="message" role="status" aria-live="polite">Loading sign-in…</p>
+        <noscript>Enable JavaScript to open the simulator.</noscript>
+      </form>
+    </section>
+  </main>
+  <footer><span>UNOFFICIAL SIMULATOR</span><span>2026 / 27</span></footer>
+  <script type="module" src="./gate.js"></script>
+</body>
+</html>
