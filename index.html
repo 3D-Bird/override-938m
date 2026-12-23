@@ -1,219 +1,24 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta name="override-build" content="876333de286d53b219d3b0f68bd5ed63d55e6a1f3342669d8b6378611de52de2">
-<meta charset="utf-8">
-<meta name="description" content="Practice V5 Override with a keyboard or controller. Choose your robot, play a match, or review your Skills route.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Override • V5 Robotics Simulator</title>
-<link rel="stylesheet" href="style.css?v=876333de">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Override · Team 938M</title>
+  <meta name="robots" content="noindex,nofollow">
+  <style>
+    body { background:#0a111c; color:white; font:1.1rem system-ui,sans-serif;
+      display:grid; place-content:center; margin:0; min-height:100vh }
+    a { color:#ff9149 }
+  </style>
 </head>
 <body>
-<svg aria-hidden="true" style="position:absolute;width:0;height:0">
- <symbol id="botIcon" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 7V3H9M9 12v3m6-3v3M2 12v3m20-3v3"/>
- </g></symbol>
- <symbol id="swapIcon" viewBox="0 0 24 24"><path d="M4 8h16l-4-4m4 12H4l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-</svg>
-<div id="back"></div>
-<canvas id="field" aria-label="3D Override field. Drag to rotate and scroll to zoom."></canvas>
-<canvas id="replayPath" aria-hidden="true" hidden></canvas>
-<div id="meshStatus" aria-live="polite">Loading Fusion field…</div>
-<div id="home">
-<header><div class="brand"><svg viewBox="0 0 46 37"><path fill="currentColor" d="M0 2h10l12 20L34 2h11L25 35h-7zM15 2h14l-7 12z"/></svg> V5 <span>ROBOTICS SIMULATOR</span></div>
-<div class="right"><button data-act="auton" class="tool" aria-label="Auton planner"><i data-icon="route"></i>Auton planner</button><button data-act="help" class="tool" aria-label="How to play"><i data-icon="help"></i>How to play</button><button data-act="settings" class="tool" aria-label="Settings"><i data-icon="settings"></i>Settings</button></div></header>
-<main>
-<div class="eyebrow"><b></b> 2026 / 27 &nbsp; COMPETITION</div>
-<h1>OVER<span>RIDE</span></h1>
-<nav>
-<button class="robotSwitch" data-act="chooseRobot" aria-haspopup="dialog" title="Choose your robot">
- <svg aria-hidden="true"><use href="#botIcon"/></svg>
- <span><small>YOUR ROBOT</small><strong id="homeModel">Roller Claw Cascade</strong></span>
- <span class="switchHint"><span>Change</span><svg aria-hidden="true"><use href="#swapIcon"/></svg></span>
-</button>
-<div class="mode-head">SELECT MODE</div>
-<button class="mode primary" data-act="2v2"><i data-icon="teams"></i><span>2v2<small>Alliance match</small></span><i data-icon="go"></i></button>
-<button class="mode" data-act="1v1"><i data-icon="duel"></i><span>1v1<small>Head-to-head practice</small></span><i data-icon="go"></i></button>
-<button class="mode" data-act="skills"><i data-icon="skills"></i><span>Skills<small>Solo time trial</small></span><i data-icon="go"></i></button>
-<button class="mode" data-act="test"><i data-icon="test"></i><span>Test<small>Robot controls and drills</small></span><i data-icon="go"></i></button>
-</nav>
-</main>
-<footer><button class="tool padBadge" data-act="controller"><i data-icon="controller"></i><span id="padStatus">VEX V5 / Xbox</span></button><div>UNOFFICIAL SIMULATOR <span>/</span> RULES V2.2 <span>/</span> 876333de</div><button class="plain" data-act="resetCam"><i data-icon="orbit"></i>Drag to orbit &nbsp; · &nbsp; Scroll to zoom &nbsp; · &nbsp; Reset view</button></footer>
-</div>
-<div id="preview" hidden>
-<div class="bar"><button data-act="exit" class="tool"><i data-icon="home"></i>Menu</button><strong id="modeName"></strong><button data-act="cam" class="tool"><i data-icon="orbit"></i>Camera</button></div>
-<div id="previewBottom">
- <button class="robotSwitch" data-act="chooseRobot" aria-haspopup="dialog" title="Choose your robot">
-  <svg aria-hidden="true"><use href="#botIcon"/></svg><strong id="previewModel">Roller Claw Cascade</strong>
-  <span class="switchHint"><span>Change</span><svg aria-hidden="true"><use href="#swapIcon"/></svg></span>
- </button>
- <span>Drag to orbit &nbsp; · &nbsp; Scroll to zoom</span>
- <div class="right"><button class="tool" id="robots" data-act="robots">Show robots</button><button class="primary" data-act="play">Play <i data-icon="go"></i></button></div>
-</div>
-</div>
-<div id="game" hidden>
-<div class="bar">
-<button class="tool" data-act="menu" aria-label="Exit match"><i data-icon="home"></i>Exit</button>
-<div id="board"></div>
-<div class="right"><button data-act="cam" class="tool" title="Change view"><i data-icon="orbit"></i><span id="camName">Camera</span></button><button class="tool" data-act="pause" id="pause" aria-label="Pause"><i data-icon="pause"></i></button></div>
-</div>
-<div id="upNext"></div><div id="tag">YOU</div>
-<div id="status"></div>
-<div id="countdown" role="status" aria-atomic="true" hidden></div>
-<div id="autonBreak" hidden>
- <div class="breakLabel">Autonomous</div>
- <strong id="autonAward" role="status" aria-atomic="true"></strong>
- <div id="awpAwards" role="status" aria-atomic="true" hidden></div>
- <div>Driver control in <b id="driverIn"></b></div>
- <div class="breakTrack" aria-hidden="true"><div id="breakProgress"></div></div>
-</div>
-<div id="dock">
-<div id="hands"></div>
-<div id="keys"><span><kbd>WASD</kbd> Drive</span><span><kbd>V</kbd> Reverse</span><span><kbd>E</kbd> Intake</span><span><kbd>I / K</kbd> Lift</span><span><kbd>X</kbd> Score</span><span><kbd>F / R</kbd> Flip pin / cup</span><span><kbd>Q</kbd> Toggle</span><span><kbd class="loadKey">L</kbd> Load</span><span><kbd>B</kbd> Drop</span></div>
-<button data-act="help" class="plain"><i data-icon="help"></i></button>
-</div></div>
-<section id="testRig" hidden aria-label="Robot test">
- <div class="bar">
-  <button data-act="exit" class="tool" aria-label="Return to menu"><i data-icon="home"></i>Menu</button>
-  <div class="right">
-   <button data-act="controller" class="tool padBadge" aria-label="Controller setup"><i data-icon="controller"></i><span id="testPad">Controller</span></button>
-   <button data-act="testCam" class="tool"><i data-icon="orbit"></i><span id="testCamName">Full field</span></button>
-   <button data-act="help" class="tool" title="How to play" aria-label="How to play"><i data-icon="help"></i></button>
-   <button data-act="pause" class="tool" title="Pause test" aria-label="Pause test"><i data-icon="pause"></i></button>
-  </div>
- </div>
- <aside id="testPanel" aria-label="Mechanism controls">
-  <div class="row testHead">
-   <div><div class="label">TEST MODE</div><h2 id="testModel">Roller Claw Cascade</h2></div>
-   <button data-act="testReset" title="Reset robot and field">Reset</button>
-  </div>
-  <div class="driveReadings">
-   <div><b id="testSpeed">0.0</b> in/s</div><div><b id="testRpm">0</b> rpm</div>
-  </div>
-  <div class="testSpecs" id="testSpecs">3.25 in wheels &nbsp; / &nbsp; 360 rpm</div>
-  <div class="tiltReadings"><span>Tilt <output id="testTilt">0.0°</output></span><span>Peak <output id="testPeak">0.0°</output></span></div>
-  <div class="tiltTrack" aria-hidden="true"><div id="tiltMeter"></div></div>
-  <div class="testGrid">
-   <div>
-    <label for="testLift" class="row"><span>Lift travel</span><output for="testLift" id="testLiftNow">0.0 in</output></label>
-    <input type="range" id="testLift" min="0" max="40" step="any" value="0">
-    <div class="row testScale"><span>Stowed</span><span id="liftLimit"></span></div>
-    <div class="row totalHeight"><span>Overall height</span><output for="testLift" id="totalHeight">—</output></div>
-   </div>
-   <div>
-    <div id="jawControls">
-     <label for="testClaw" class="row"><span id="jawLabel">Claw opening</span><output for="testClaw" id="testClawNow">100%</output></label>
-     <input type="range" id="testClaw" min="0" max="100" step="1" value="100">
-     <div class="row testScale"><span>Closed</span><span>Open</span></div>
-    </div>
-    <button id="testRelease" data-act="releaseAndLower">Release &amp; lower</button>
-   </div>
-   <div>
-    <div class="row"><span id="testRollerLabel">Claw rollers</span></div>
-    <div class="testGroup" role="group" aria-labelledby="testRollerLabel">
-     <button id="rollerIn" data-act="rollerIn" aria-pressed="false">Intake</button>
-     <button id="rollerOff" data-act="rollerOff" aria-pressed="true">Off</button>
-     <button id="rollerOut" data-act="rollerOut" aria-pressed="false">Eject</button>
-    </div>
-   </div>
-   <div>
-    <div id="novPanel" hidden>
-     <div class="row"><span>Rear intake</span><output id="feedState">Empty</output></div>
-     <div class="testGroup">
-      <button id="feedIn" data-act="feedIn" aria-pressed="false">Hold to feed</button>
-      <button id="testFlip" data-act="flipPin" hidden>Flip pin</button>
-     </div>
-    </div>
-   </div>
-   <div>
-    <div class="row"><span id="toggleLabel">Rear toggle</span><output id="toggleState">No contact</output></div>
-    <div id="ramOrder" hidden><span class="Y">Yellow</span> → <span class="B">Blue</span> → <span class="R">Red</span> → <span class="Y">Yellow</span></div>
-    <div class="testGroup" id="toggleButtons" role="group" aria-label="Rear toggle motor">
-     <button id="toggleFwd" data-act="toggleFwd" aria-pressed="false">Forward</button>
-     <button id="toggleOff" data-act="toggleOff" aria-pressed="true">Off</button>
-     <button id="toggleRev" data-act="toggleRev" aria-pressed="false">Reverse</button>
-    </div>
-   </div>
-  </div>
-  <div class="row"><span class="label">TEST POSITIONS</span><span class="engineInfo" id="engineInfo"></span></div>
-  <div class="testGroup presets">
-   <button data-act="testAuton" title="Drive from the selected auton start. The timer starts on your first input.">Auton practice</button>
-   <button id="testTippedPin" data-act="testTippedPin" hidden>Tipped pin</button>
-   <button id="testTippedCup" data-act="testTippedCup" hidden>Tipped cup</button>
-   <button data-act="testTower">Tower impact</button>
-   <button data-act="testQual86" title="Approximate the six-piece tower hit from Berkeley Qual 86">Qual 86</button>
-   <button data-act="testCollision">Pin collision</button>
-   <button id="testFeed" data-act="testFeed" hidden>Pin into cup</button>
-   <button id="testDrop" data-act="testDrop" hidden>Pin onto goal</button>
-   <button id="testRight" data-act="testRight" hidden>Right a cup</button>
-   <button data-act="testBrake">Braking at full lift</button><button data-act="testStack">Upright stack</button>
-   <button data-act="testCup">Loose cup</button><button data-act="testGoal">Goal fit</button>
-   <button data-act="testScore" title="Guide a loaded claw over a five-piece tower and practice releasing the pair">Stack score</button>
-   <button data-act="testWall">Wall toggle</button>
-  </div>
- </aside>
- <div id="testFoot">
-  <div id="testHint"></div>
-  <div class="testKeys" id="testKeys"><span><kbd>WASD</kbd> Drive</span><span><kbd>V</kbd> Reverse</span><span><kbd>E</kbd> Intake</span><span><kbd>I / K</kbd> Lift</span><span><kbd>X</kbd> Score</span><span><kbd>B</kbd> Drop</span><span><kbd>Q</kbd> Pulse</span></div>
- </div>
-</section>
-<section id="review" hidden aria-label="Skills replay">
- <div class="reviewTop">
-  <button data-act="review-back" title="Back (Esc)"><i data-icon="back"></i><span>Back</span></button>
-  <div class="reviewTitle">
-   <div><small>SKILLS REPLAY</small><strong id="reviewBot"></strong></div>
-   <div><small>SCORE</small><strong id="reviewScore"></strong></div>
-  </div>
-  <button data-act="review-camera" title="Change camera (C)"><i data-icon="orbit"></i><span id="reviewCamera">Overhead</span></button>
- </div>
- <div class="reviewDock">
-  <div id="routeKey" hidden>
-   <strong id="routeLength"></strong><span>Driven</span><span>Remaining</span>
-  </div>
-  <div class="reviewControls">
-   <button id="reviewPlay" class="primary" data-act="review-play" title="Play or pause (Space)" aria-label="Play">
-    <i data-icon="play"></i><i data-icon="pause"></i><i data-icon="replay"></i>
-   </button>
-   <input type="range" id="replaySeek" aria-label="Replay time in seconds" min="0" step="any" value="0">
-   <output id="reviewTime" for="replaySeek"></output>
-   <button id="reviewSpeed" data-act="review-speed" title="Playback speed">1×</button>
-   <button id="reviewPath" data-act="review-path" title="Show or hide path (P)" aria-pressed="false"><i data-icon="route"></i>Path</button>
-  </div>
- </div>
-</section>
-<dialog id="modal" aria-labelledby="title"></dialog>
-<div id="alert" role="status"></div>
-<script defer src="models.js?v=876333de"></script>
-<script defer src="cannon-es.js?v=876333de"></script>
-<script defer src="nov.js?v=876333de"></script>
-<script defer src="feed.js?v=876333de"></script>
-<script defer src="physics.js?v=876333de"></script>
-<script defer src="practice.js?v=876333de"></script>
-<script defer src="fleet.js?v=876333de"></script>
-<script defer src="solids.js?v=876333de"></script>
-<script defer src="tipping.js?v=876333de"></script>
-<script defer src="stability.js?v=876333de"></script>
-<script defer src="dynamics.js?v=876333de"></script>
-<script defer src="software.js?v=876333de"></script>
-<script defer src="render.js?v=876333de"></script>
-<script defer src="network.js?v=876333de"></script>
-<script defer src="gamepad.js?v=876333de"></script>
-<script defer src="keyboard.js?v=876333de"></script>
-<script defer src="pad-bindings.js?v=876333de"></script>
-<script defer src="audio.js?v=876333de"></script>
-<script defer src="selector.js?v=876333de"></script>
-<script defer src="skills.js?v=876333de"></script>
-<script defer src="setup.js?v=876333de"></script>
-<script defer src="auton-runner.js?v=876333de"></script>
-<script defer src="auton.js?v=876333de"></script>
-<script defer src="partner.js?v=876333de"></script>
-<script defer src="partner-loader.js?v=876333de"></script>
-<script defer src="partner-defense.js?v=876333de"></script>
-<script defer src="auton-preview.js?v=876333de"></script>
-<script defer src="auton-editor.js?v=876333de"></script>
-<script defer src="replay.js?v=876333de"></script>
-<script defer src="replay-path.js?v=876333de"></script>
-<script defer src="replay-ui.js?v=876333de"></script>
-<script defer src="app.js?v=876333de"></script>
+  <main>
+    <h1>Override · 938M</h1>
+    <a href="https://3d-bird.github.io/override-938m/">Open the simulator with your team password</a>
+  </main>
+  <script>
+    // Local checkouts serve the same protected directory GitHub Pages publishes.
+    if (location.protocol === 'http:' || location.protocol === 'https:') location.replace('./docs/');
+  </script>
 </body>
 </html>

@@ -1,6 +1,8 @@
 # Override · 938M
 
-**[Play on GitHub Pages](https://3d-bird.github.io/override-938m/)** · [Play on Netlify](https://override-938m.netlify.app/)
+**[Play on GitHub Pages](https://3d-bird.github.io/override-938m/)**
+
+Enter the team password to open the simulator. Use the lock in the main menu or refresh the page to sign out. Ask a teammate for the password privately.
 
 An unofficial browser simulator for V5 Override. Choose a robot, set the match loads and starting position, then practice a 1v1 or 2v2 match. **Skills** records your last five runs so you can replay them and trace your route. **Test** lets you practice pickups, scoring, and wall toggles without a clock.
 
@@ -36,22 +38,18 @@ Share connection codes privately. They can contain network addresses. Keep the h
 
 ## Run locally
 
-Serve the repository root with a static HTTP server. With Python 3 installed, run the following command in the project directory.
+Serve the protected site with a static HTTP server. With Python 3 installed, run this command from the repository root.
 
 ```sh
-python -m http.server 8000 --bind 127.0.0.1
+python -m http.server 8000 --bind 127.0.0.1 --directory docs
 ```
 
-Open [localhost:8000](http://localhost:8000/). The game loads both geometry files over HTTP. There is no build step. Settings and Skills history are saved per browser and site.
+Open [localhost:8000](http://localhost:8000/) in a current browser and enter the same team password. Settings and Skills history are saved per browser and site.
 
-## Project files
+## GitHub Pages
 
-- `index.html` and `style.css` define the interface. The scripts load in the order given in the HTML.
-- `app.js`, `keyboard.js`, `pad-bindings.js`, and `gamepad.js` handle gameplay and input.
-- `physics.js`, `dynamics.js`, and the mechanism scripts handle motion, contact and scoring.
-- `models.js` describes the field and robots. The two `geometry-*.bin` files contain the compressed meshes used by `render.js`.
-- `network.js` handles peer-to-peer matches. The replay scripts implement Skills playback and path visualization.
+Pages publishes only `main/docs`. The sign-in page downloads an encrypted build and opens it in the browser. The password stays in the browser. Earlier public versions of the game remain in Git history.
+
+For updates, upload the encrypted release to `docs/` and keep the publishing source on that folder. Keep unencrypted builds and passwords out of the release. The scripts and geometry in the repository root are from the previous public version.
 
 The simulator uses [cannon-es](https://github.com/pmndrs/cannon-es) 0.20.0. Its MIT license notice is included in `cannon-es.js`. Scores, dimensions, and robot behavior are practice estimates.
-
-This GitHub release corresponds to simulator build `876333de`. The Netlify version is updated separately.
