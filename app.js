@@ -28,7 +28,7 @@ const sound=createRobotAudio();
 sound.volume(cfg.effects);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)sound.suspend()});
 let s=newState('2v2',false,matchModels()),playing=false,mode='1v1',player=0,link=null,guest=false,states={},inputs={},keys={},lastInput={},pending=false,activePanel='',match=0;
-let az,el,magnify,drag=null,dirty=true,clock=0,view,cameraMode=0,seat=null;
+let az,el,magnify,drag=null,dirty=true,clock=0,view,cameraMode=0,seat=null,station=null;
 let followBot=true,testArea;
 const label=i=>['Red 1','Blue 1','Red 2','Blue 2'][i];
 $('game').insertAdjacentHTML?.('afterbegin',[1,2,3].map(i=>'<div id="rivalTag'+i+'" class="rivalTag" hidden></div>').join(''));
@@ -38,16 +38,34 @@ function placeTag(r,tag,w,h,dpr){
  tag.hidden=p[3]<=0||Math.abs(p[2])>1||p[0]<0||p[0]>w||p[1]<0||p[1]>h;
  tag.style.left=p[0]/dpr+'px';tag.style.top=p[1]/dpr+'px';
 }
+// Remember the driver's location even while another camera is selected.
+function driverStation(r){
+ return {x:r.c==='B'?88:-88,y:44,z:clamp(r.z,-25,25)};
+}
+const seatedTilt=.68,degree=pi/180;
+function trackRobot(blend){
+ // Look at the chassis, independent of turns, lift motion and manual panning.
+ const r=skillsReview?skillsReview.state.bots[0]:s.bots[player];
+ const dx=r.x-seat.x,dz=r.z-seat.z,side=Math.sign(seat.x);
+ const bearing=side*(pi/2+Math.atan2(dz,-side*dx));
+ const tilt=Math.atan2(seat.y-8,Math.hypot(dx,dz));
+ // Ignore the first three degrees of error, then follow only a fraction.
+ const offset=(angle,gain,limit)=>clamp((angle-clamp(angle,-3*degree,3*degree))*gain,-limit*degree,limit*degree);
+ const yaw=offset(bearing-seat.center,.14,9),pitch=offset(tilt-seatedTilt,.10,2.5);
+ if(yaw===seat.yaw&&pitch===seat.pitch)return;
+ const ease=(from,to)=>Math.abs(to-from)<.0001?to:from+(to-from)*blend;
+ seat.yaw=ease(seat.yaw,yaw);
+ seat.pitch=ease(seat.pitch,pitch);
+ dirty=true;
+}
 function gameCamera(choice){
  cameraMode=choice;seat=null;az=0;el=choice===1?pi/2:1.03;
  if(choice===0){
-  const r=skillsReview?skillsReview.route[0]:s.bots[player],side=r.c==='B'?1:-1;
-  // Pick a seat on the driver's half of the alliance station at kickoff.
-  const distance=88;
-  seat={x:side*distance,y:44,z:clamp(r.z,-25,25)};
-  const inward=side*pi/2,across=inward-side*Math.atan2(seat.z,2*distance);
-  const towardBot=inward+side*Math.atan2(r.z-seat.z,distance-side*r.x);
-  az=across+(towardBot-across)*clamp(1.25-innerWidth/innerHeight,0,.8);el=.68;
+  const eye=skillsReview?driverStation(skillsReview.route[0]):station;
+  az=Math.sign(eye.x)*(pi/2-Math.atan2(eye.z,2*Math.abs(eye.x)));
+  el=seatedTilt;
+  seat={...eye,center:az,yaw:0,pitch:0};
+  trackRobot(1);
  }
  $(skillsReview?'reviewCamera':'camName').textContent=cameraNames[choice];
  magnify=1;dirty=true;
@@ -98,7 +116,13 @@ function drawScene(){
   view.hideRobots=false;view.stations=false;
  }
  if(seat&&(playing||skillsReview)&&s.mode!=='test'){
-  view.eye=seat;view.fov=2*Math.atan(clamp(1.05*h/w,.74,1.29)/magnify);
+  // Target 120° horizontally, limiting vertical stretch on tall and wide screens.
+  const halfHeight=clamp(Math.tan(60*degree)*h/w,Math.tan(37*degree),Math.tan(54*degree));
+  view.fov=2*Math.atan(halfHeight/magnify);
+  const {x,y,z,yaw,pitch}=seat;
+  view.eye={x,y,z};
+  // Render the slight head turn without rotating the keyboard drive axes.
+  view.az+=yaw;view.el=clamp(el+pitch,-.45,pi/2);
   view.cx=w/2;view.cy=h/2;
  }
  if(playing&&s.mode==='test')frameTestBot(view,dpr,span,height);
@@ -151,7 +175,7 @@ function savePreferences(){
  try{localStorage.setItem('v5override',JSON.stringify(cfg))}catch{}
 }
 let suspendedSettings=null;
-function openKeyboard(){
+function openControls(device='keyboard'){
  if(activePanel==='settings'){
   const fields=['tank','top','auto','hd','effects','url','username','password'];
   suspendedSettings=fields.map(k=>{
@@ -159,13 +183,15 @@ function openKeyboard(){
    return [k,prop,$(k)[prop]];
   });
  }
- keyboardEditor();
+ if(device==='keyboard')keyboardEditor();
+ else openPadEditor(device);
 }
 function settings(){
  show('settings','Settings',`
  <label>Keyboard driving<select id="tank"><option value="0">Screen relative</option><option value="1">Arcade steering</option></select></label>
- ${btn('keyboard','Keyboard controls')}
- <details><summary>VEX V5 &amp; Xbox controllers</summary>${padGuide()}</details>
+ <span class="label">Customize controls</span>
+ ${controlButtons()}
+ <details><summary>Connect and test a controller</summary>${padGuide(false)}</details>
  <label>Starting camera<select id="top"><option value="0">Seated at field</option><option value="1">Overhead</option><option value="2">Angled</option></select></label>
  <label>15-second autonomous period<input id="auto" type="checkbox"></label>
  <label>High resolution<input id="hd" type="checkbox"></label>
@@ -186,44 +212,44 @@ function settings(){
 function novGuide(){
  return `
  <span class="label">938M · PRELOAD</span>
- <p>Your pin starts in the flipper. With the claw empty, <b>${keyText('x')}</b> or controller X opens the jaws and flips the staged pin through them. Use <b>Y</b> or <b>${keyText('f')}</b> to flip it without changing the claw opening. The flipper returns to the intake position automatically.</p>
+ <p>Your pin starts in the flipper. With the claw empty, <b>${keyText('x')}</b> or controller <b>${padText('x')}</b> opens the jaws and flips the staged pin through them. Use <b>${padText('f')}</b> or <b>${keyText('f')}</b> to flip it without changing the claw opening. The flipper returns to the intake position automatically.</p>
  <p>The 12-tooth lift gear turns at ${novLiftInputRpm} rpm and drives an 84-tooth gear. The claw moves fastest halfway up.</p>
  <span class="label">REAR INTAKE AND FLIPPER</span>
- <p>Lower the lift with <b>LT</b> or <b>${keyText('k')}</b>. Back up to a tipped pin and hold <b>A</b> or <b>${keyText('g')}</b>. The rollers feed one pin to the flipper. Wait for the ready prompt, then press <b>Y</b> or <b>${keyText('f')}</b>. The rear intake ignores cups and upright pieces.</p>
+ <p>Lower the lift with <b>${padText('k')}</b> or <b>${keyText('k')}</b>. Back up to a tipped pin and hold <b>${padText('g')}</b> or <b>${keyText('g')}</b>. The rollers feed one pin to the flipper. Wait for the ready prompt, then press <b>${padText('f')}</b> or <b>${keyText('f')}</b>. The rear intake ignores cups and upright pieces.</p>
  <p>An open claw lets the pin fall through. A closed, empty claw catches it. A held cup can catch a pin to form a stack.</p>
  <span class="label">FRONT CLAW</span>
- <p>To right a tipped cup, lower the empty claw and drive up until the front rollers straddle the cup. Hold <b>RT</b> and pull the left stick back, or hold <b>${keyText('e')} + ${keyText('v')}</b>. Keep backing up until the cup stands upright in the claw. A pin can wait on the flipper during the pickup. Try <b>Test</b> → <b>Right a cup</b>.</p>
- <p>Slow down and center an upright cup, pin or intact stack between the rollers. Hold <b>RT</b> or <b>${keyText('e')}</b> until the claw grips it. Use <b>RB</b> to eject. The robot can carry one cup and one pin, including a staged pin.</p>
+ <p>To right a tipped cup, lower the empty claw and drive up until the front rollers straddle the cup. Hold <b>${padText('e')}</b> and reverse with <b>${padText('s')}</b>, or hold <b>${keyText('e')} + ${keyText('v')}</b>. Keep backing up until the cup stands upright in the claw. A pin can wait on the flipper during the pickup. Try <b>Test</b> → <b>Right a cup</b>.</p>
+ <p>Slow down and center an upright cup, pin or intact stack between the rollers. Hold <b>${padText('e')}</b> or <b>${keyText('e')}</b> until the claw grips it. Use <b>${padText('eject')}</b> to eject. The robot can carry one cup and one pin, including a staged pin.</p>
  <p>On the keyboard, press <b>${keyText('r')}</b> to flip the cup and <b>${keyText('l')}</b> to load at your corner.</p>
  <span class="label">WALL TOGGLE</span>
- <p>Aim the rear of 938M at the middle of the wall bar. Pull the left stick back or hold <b>${keyText('v')}</b> to ram it. Each hit turns the bar one step. On red walls the order is yellow → blue → red → yellow. On blue walls it’s yellow → red → blue → yellow. Drive forward at least 2 inches before another hit. Try <b>Test</b> → <b>Wall toggle</b>.</p>
+ <p>Lower the lift to <b>${ramLiftMax} inches or less</b>. Aim the rear of 938M at the middle of the wall bar. Use <b>${padText('s')}</b> or hold <b>${keyText('v')}</b> to ram it. Each hit turns the bar one step. On red walls the order is yellow → blue → red → yellow. On blue walls it’s yellow → red → blue → yellow. Drive forward at least 2 inches before another hit. Try <b>Test</b> → <b>Wall toggle</b>.</p>
  <span class="label">TRY THE FLIPPER</span>
  <p>Choose <b>Test</b>, then <b>Pin into cup</b> or <b>Pin onto goal</b>. Both start with a tipped pin behind you. Hold the rear intake, wait for the pin to reach the flipper, then flip.</p>`;
 }
 function modelGuide(id){
  const flaps=hasFlaps({model:id});
  const pickup={
-  clawscade:`Lower the cascade lift and open the pneumatic claw. Center an upright pin, cup or stack between the jaws. Press <b>${keyText('p')}</b> or <b>D-pad down</b> to close, or use <b>${keyText('e')}</b> or <b>RT</b> to grip automatically. Try <b>Loose cup</b> in Test.`,
-  banshee:`Lower the cascade and back the rear intake up to a pin, cup or upright stack. Hold <b>${keyText('e')}</b> or <b>RT</b> until the front bands catch it.`,
-  'dr4b-air':`Lower the lift. Back the rear intake up to the piece and hold <b>${keyText('e')}</b> or <b>RT</b>. The rollers carry it forward into the angled pneumatic claw, which levels out as the lift rises.`,
-  'dr4b-roller':`The double reverse four-bar moves the 938M roller claw slightly forward in the middle of its travel. Lower it and hold <b>${keyText('e')}</b> or <b>RT</b> to take an upright pin, cup or stack. Use <b>RB</b> to eject.`
+  clawscade:`Lower the cascade lift and open the pneumatic claw. Center an upright pin, cup or stack between the jaws. Press <b>${keyText('p')}</b> or <b>${padText('p')}</b> to close, or use <b>${keyText('e')}</b> or <b>${padText('e')}</b> to grip automatically. Try <b>Loose cup</b> in Test.`,
+  banshee:`Lower the cascade and back the rear intake up to a pin, cup or upright stack. Hold <b>${keyText('e')}</b> or <b>${padText('e')}</b> until the front bands catch it.`,
+  'dr4b-air':`Lower the lift. Back the rear intake up to the piece and hold <b>${keyText('e')}</b> or <b>${padText('e')}</b>. The rollers carry it forward into the angled pneumatic claw, which levels out as the lift rises.`,
+  'dr4b-roller':`The double reverse four-bar moves the 938M roller claw slightly forward in the middle of its travel. Lower it and hold <b>${keyText('e')}</b> or <b>${padText('e')}</b> to take an upright pin, cup or stack. Use <b>${padText('eject')}</b> to eject.`
  };
  return `<span class="label">${robotName(id)} · PICKUP</span>
  <p>${pickup[id]}</p>
  ${jawOnly({model:id})?'':'<p>Slow down before contact and keep the piece centered until the intake seats it. A fast or glancing hit can tip a stack or push it aside.</p>'}
- ${hasThroughIntake({model:id})?'<p>Release the intake to pause a transfer. Hold <b>'+keyText('g')+'</b> or <b>RB</b> to run it backward, or tap <b>B</b> on the controller to return the piece. Lift once the front claw has the load. At a match loader, line up the rear with the raised chute for an automatic feed.</p><p>Try <b>Tipped pin</b>, <b>Tipped cup</b> or <b>Upright stack</b> in Test.</p>':hasFloorFeed({model:id})?'<p>Try <b>Tipped pin</b> or <b>Tipped cup</b> in Test. Keep the intake running until the piece stands upright.</p>':''}
+ ${hasThroughIntake({model:id})?'<p>Release the intake to pause a transfer. Hold <b>'+keyText('g')+'</b> or <b>'+padText('eject')+'</b> to run it backward, or tap <b>'+padText('b')+'</b> on the controller to return the piece. Lift once the front claw has the load. At a match loader, line up the rear with the raised chute for an automatic feed.</p><p>Try <b>Tipped pin</b>, <b>Tipped cup</b> or <b>Upright stack</b> in Test.</p>':hasFloorFeed({model:id})?'<p>Try <b>Tipped pin</b> or <b>Tipped cup</b> in Test. Keep the intake running until the piece stands upright.</p>':''}
  <p>You start with a pin. Use <b>${keyText('f')}</b> to flip a pin, <b>${keyText('r')}</b> to flip a cup and <b>${keyText('l')}</b> to load at the corner. Release the intake between pickups.</p>
  <span class="label">WALL TOGGLE</span>
- <p>Back the ${flaps?'twin flaps':'rear toggle'} up to the middle of the bar. Tap <b>${keyText('q')}</b> or <b>A</b> for one pulse. Hold <b>${keyPair('rev','fwd')}</b> to choose a direction. Try <b>Wall toggle</b> in Test.</p>`;
+ <p>Back the ${flaps?'twin flaps':'rear toggle'} up to the middle of the bar. Tap <b>${keyText('q')}</b> or <b>${padText('q')}</b> for one pulse. Hold <b>${keyPair('rev','fwd')}</b> to choose a direction. Try <b>Wall toggle</b> in Test.</p>`;
 }
 function help(){
  const id=driverModel(),nov=id==='tpsmo',bands=hasFixedRollers({model:id});
  if(playing&&!link)s.paused=true;
  show('help','How to play',`
  <span class="label">DRIVE</span>
- <p>On V5, use <b>L1 / L2</b> for LB / LT and <b>R1 / R2</b> for RB / RT. Open the controller guide below for your robot.</p>
- <p>Follow the orange marker. Use <b>${driveLabel()}</b> or <b>${driveLabel('Alt')}</b> to drive. Hold <b>${keyText('shift')}</b> for precision. Arcade steering uses ${keyPair('w','s')} for throttle and ${keyPair('a','d')} to turn. Change keys in Settings or the pause menu.</p>
- <p>Drag to look around from your alliance station and scroll to zoom. Press <b>${keyText('c')}</b> or Xbox <b>View</b> to cycle through seated, overhead and angled views.</p>
+ <p>Assign keys, buttons and stick directions in Settings or while paused. The current controller labels below use <b>${padNames[currentPad()]}</b>.</p>
+ <p>Follow the orange marker. Use <b>${keyboardDriveHelp()}</b> to drive. Hold <b>${keyText('shift')}</b> for precision. Arcade steering uses ${keyPair('w','s')} for throttle and ${keyPair('a','d')} to turn. Change keys in Settings or the pause menu.</p>
+ <p>The seated view turns slightly toward your robot from a fixed spot at the alliance station. Drag to look around and scroll to zoom. Press <b>${keyText('c')}</b> ${padText('c')==='—'?'or the camera button':'or <b>'+padText('c')+'</b>'} to cycle through seated, overhead and angled views.</p>
  <details><summary>VEX V5 &amp; Xbox controls</summary>${padGuide()}</details>
  <details><summary>Auton planner</summary>
  <p>Select a robot first. Open the planner from the main menu or local match setup. Choose a preset or click the field to place numbered steps. Drive targets the robot center. Pick up and Score on goal target the object itself. Add drive points to steer around obstacles.</p>
@@ -237,21 +263,23 @@ function help(){
  <p>Stack from matchloader uses the shared red supply. Defend toggle protects your chosen wall all match. Defend opponents blocks opposing scorers, then returns to guard the toggle when the driver clock reaches 0:45.</p>
  </details>
  <span class="label">LIFT AND SCORING</span>
- <p>Raise and lower the lift with <b>LB / LT</b> or <b>${keyPair('i','k')}</b>.${bands?'':(useAirJaws(id)?` Tap <b>${keyPair('o','p')}</b> or <b>D-pad up / down</b> to fully open or close the pneumatic claw.`:` Open and close the claw with <b>D-pad up / down</b> or <b>${keyPair('o','p')}</b>.`)}</p>
- <p>Hold both lift keys <b>${keyText('i')} + ${keyText('k')}</b> to release and lower. Use <b>${keyText('eject')}</b> to eject. ${clawGuide(id)}</p>
- <p>Press <b>${keyPair('x','xAlt')}</b> on the keyboard or <b>X</b> on the controller to score. The load drops from its current position. Height, alignment and speed determine whether it settles or bounces off. Press <b>${keyText('b')}</b> or controller B to drop the load.</p>
- <p>A pin fits an empty goal. A cup or a cup-and-pin stack fits over a pin already on the goal.</p>
- <p>In Skills, approach your corner to drop the next load. In a match, press <b>${keyText('l')}</b> or <b>${nov?'D-pad left on V5 or LS click on Xbox':'Y on the controller'}</b>. ${matchLoadTip(id)} A centered load also grips automatically.</p>
+ <p>Raise and lower the lift with <b>${padText('i')} / ${padText('k')}</b> or <b>${keyPair('i','k')}</b>.${bands?'':(useAirJaws(id)?` Tap <b>${keyPair('o','p')}</b> or <b>${padText('o')} / ${padText('p')}</b> to fully open or close the pneumatic claw.`:` Open and close the claw with <b>${padText('o')} / ${padText('p')}</b> or <b>${keyPair('o','p')}</b>.`)}</p>
+ <p>${keyboardRelease()?'Hold <b>'+keyboardRelease()+'</b> to release and lower.':''} Use <b>${keyText('eject')}</b> to eject. ${clawGuide(id)}</p>
+ <p>Press <b>${keyPair('x','xAlt')}</b> on the keyboard or <b>${padText('x')}</b> on the controller to score. The load drops from its current position. Height, alignment and speed determine whether it settles or bounces off. Press <b>${keyText('b')}</b> or controller <b>${padText('b')}</b> to drop the load.</p>
+ <p>A pin fits an empty goal. Press the front drivetrain guide against the goal to center the robot. More forward pressure centers it faster. Over a pin, lower a cup or cup-and-pin stack up to 3 inches past first contact, then release to score.</p>
+ <p>Choose <b>Stack score</b> in Test to practice on a five-piece tower. Watch the cup depth while lowering, then release the pair. A score counts once both pieces settle.</p>
+ <p>For yellow points, move clear of the toggle after turning it. A moving or held toggle is neutral.</p>
+ <p>In Skills, approach your corner to drop the next load. In a match, press <b>${keyText('l')}</b> or <b>${padText('l')}</b>. ${matchLoadTip(id)} A centered load also grips automatically.</p>
  <p>Try <b>Test → Tower impact</b>. A light bump rocks a stack. Hitting it harder can knock pieces loose. Raise the lift to strike higher up. Only pieces still seated on the goal count.</p>
  <p><b>Test → Qual 86</b> approximates the six-piece tower hit from Berkeley Qual 86. Start with the claw closed at 8 inches. Compare a slow approach with full throttle, then change the lift height.</p>
  ${nov?novGuide():id!=='classic'?modelGuide(id):`<span class="label">GROUND PICKUP</span>
- <p>Lower the lift, slow down and center the piece between the rollers. Hold <b>${keyText('e')}</b> or <b>RT</b> until the empty claw grips an upright pin or a whole cup-and-pin stack. You can also close the claw around a centered stack. A hard bump can topple a cup or separate a stack. Pieces lying on their sides cannot be picked up.</p>
- <p>For a single cup, reverse while intaking with <b>${keyText('v')} + ${keyText('e')}</b> or <b>left stick back + RT</b>. Release the intake after each pickup.</p>
+ <p>Lower the lift, slow down and center the piece between the rollers. Hold <b>${keyText('e')}</b> or <b>${padText('e')}</b> until the empty claw grips an upright pin or a whole cup-and-pin stack. You can also close the claw around a centered stack. A hard bump can topple a cup or separate a stack. Pieces lying on their sides cannot be picked up.</p>
+ <p>For a single cup, reverse while intaking with <b>${keyText('v')} + ${keyText('e')}</b> or <b>${padText('s')} + ${padText('e')}</b>. Release the intake after each pickup.</p>
  <span class="label">TEST THE ROLLER CLAW CASCADE</span>
- <p>Choose <b>Braking at full lift</b>. Accelerate straight to 360 rpm, then pull the left stick fully back or hold <b>${keyText('v')}</b>. The robot rocks forward and settles. Compare the peak tilt with the lift lowered. Ease off the throttle before reversing to stay level.</p>
+ <p>Choose <b>Braking at full lift</b>. Accelerate straight to 360 rpm, then use <b>${padText('s')}</b> at full throttle or hold <b>${keyText('v')}</b>. The robot rocks forward and settles. Compare the peak tilt with the lift lowered. Ease off the throttle before reversing to stay level.</p>
  <p>In <b>Goal fit</b>, practice aligning the red cutout under the claw with the goal. In <b>Upright stack</b>, the preload is already on the goal. You can grip and release the pair together.</p>
  <p>Choose <b>Test</b> for untimed driving. <b>Loose cup</b> lines up the pickup. Select <b>Intake</b> and hold <b>${keyText('v')}</b> to back away. Use <b>Eject</b> to release. Lift travel measures the carriage movement. Overall height measures from the bottom of the drivetrain to the highest point of the lift, up to 50 inches.</p>
- <p>Choose <b>Wall toggle</b> to line up the rear mechanism. Run it in either direction or tap controller <b>A</b> or keyboard <b>${keyText('q')}</b> for a pulse. Each preset resets the field.</p>
+ <p>Choose <b>Wall toggle</b> to line up the rear mechanism. Run it in either direction or tap controller <b>${padText('q')}</b> or keyboard <b>${keyText('q')}</b> for a pulse. Each preset resets the field.</p>
  <span class="label">STACK</span>
  <p>You start with one pin. Flip your pin with <b>${keyText('f')}</b> or cup with <b>${keyText('r')}</b>. Press <b>${keyText('l')}</b> at your corner to load.</p>`}
  <span class="label">SCORE</span>
@@ -373,6 +401,7 @@ function menu(){
 }
 function enter(){
  staging=null;
+ station=driverStation(s.bots[player]);
  $('rivalTag2').hidden=true;
  for(const id of [1,3]){
   const tag=$('rivalTag'+id);
@@ -429,13 +458,21 @@ function endScreen(){
 function pause(leaving=false){
  if(!playing)return;
  if(!guest&&!link)s.paused=true;
- if(s.mode==='test')return show('pause','Test paused',btn('close','Resume',true)+btn('keyboard','Keyboard controls')+btn('audio','Sound settings')+
+ if(s.mode==='test')return show('pause','Test paused',btn('close','Resume',true)+controlButtons()+btn('audio','Sound settings')+
   (hasFloorFeed(s.bots[0])?btn('testTippedPin','Tipped pin')+btn('testTippedCup','Tipped cup'):'')+
-  (isNov(s.bots[0])?btn('testRight','Right a cup')+btn('testFeed','Pin into cup')+btn('testDrop','Pin onto goal'):'')+btn('testCollision','Pin collision')+btn('testTower','Tower impact')+btn('testQual86','Qual 86')+btn('testBrake','Braking at full lift')+btn('testStack','Upright stack')+btn('testGoal','Goal fit')+btn('testCup','Loose cup')+btn('testWall','Wall toggle')+btn('testReset','Reset test')+btn('exit','Return to menu'));
+  (isNov(s.bots[0])?btn('testRight','Right a cup')+btn('testFeed','Pin into cup')+btn('testDrop','Pin onto goal'):'')+btn('testCollision','Pin collision')+btn('testTower','Tower impact')+btn('testQual86','Qual 86')+btn('testBrake','Braking at full lift')+btn('testStack','Upright stack')+btn('testGoal','Goal fit')+btn('testScore','Stack score')+btn('testCup','Loose cup')+btn('testWall','Wall toggle')+btn('testReset','Reset test')+btn('exit','Return to menu'));
  show('pause',link?'Online match':leaving?'Leave match?':'Paused',rivalSummary()+
- (link?'<p>Online matches keep running. '+(guest?'A bot takes over when you leave.':'Leaving disconnects your guests.')+'</p>':'')+btn('close','Resume',true)+btn('keyboard','Keyboard controls')+btn('audio','Sound settings')+(!link?btn('again','Restart')+btn('positions','Edit starting positions'):'')+(s.solo&&s.elapsed>0?btn('stop','Finish Skills now'):'')+btn('exit','Leave match'))
+ (link?'<p>Online matches keep running. '+(guest?'A bot takes over when you leave.':'Leaving disconnects your guests.')+'</p>':'')+btn('close','Resume',true)+controlButtons()+btn('audio','Sound settings')+(!link?btn('again','Restart')+btn('positions','Edit starting positions'):'')+(s.solo&&s.elapsed>0?btn('stop','Finish Skills now'):'')+btn('exit','Leave match'))
 }
 function closePanel(){
+ if(activePanel==='padBindings'){
+  const from=padDraft.source;
+  padDraft=null;
+  if(from==='settings')return settings();
+  if(from==='controller')return show('controller','Controller setup',padGuide()+btn('close','Got it',true));
+  if(from==='help')return help();
+  return pause();
+ }
  if(activePanel==='auton')return closeAuton();
  if(activePanel==='keyboard'){
   keyDraft=null;waitingForKey='';
@@ -566,8 +603,9 @@ function testPosition(preset){
   const poses=[[-37,10,pi/2],[-31,6.4,.6],[-31,13.6,-.9]];
   pins.forEach((p,i)=>[p.x,p.z,p.angle]=poses[i]);
   s.collisionDrill={ids:pins.map(p=>p.id),peak:0};
- }else if(preset==='testTower'||preset==='testQual86'){
+ }else if(preset==='testTower'||preset==='testQual86'||preset==='testScore'){
   const qual=preset==='testQual86';
+  const score=preset==='testScore';
   const goal=s.goals.findIndex(g=>g.q===1&&g.c==='R'),g=s.goals[goal];
   // Both drills use the preload and real field pieces. The Berkeley
   // Qual 86 setup approximates the approach, with no scripted impact.
@@ -577,22 +615,28 @@ function testPosition(preset){
    const index=s.parts.findIndex(p=>p.stack.length===1&&p.stack[0]===item);
    return s.parts.splice(index,1)[0].stack[0];
   };
-  for(let i=0;i<3;i++){
+  for(let i=0;i<(score?2:3);i++){
    g.stack.push(take('o'));
    if(!qual||i<2)g.stack.push(take('RY'));
   }
-  s.towerDrill={goal,count:g.stack.length};
-  if(qual)s.towerDrill.qual86=true;
-  const a=pi+.285,offset=qual?(hasSideRollers(r)?2.25:.6):0,lift=qual?8:10;
-  Object.assign(r,{x:g.x-32*Math.cos(a)-offset*Math.sin(a),
-   z:g.z-32*Math.sin(a)+offset*Math.cos(a),a,lift,liftTarget:lift});
+  if(score){
+   const lift=topHeight(g)+3;
+   Object.assign(r,{x:g.x+14,z:g.z+2,a:pi,lift,liftTarget:lift,cup:take('o'),pin:take('RY'),paired:true});
+   s.scoreDrill={goal,count:g.stack.length,points:scores(s).R.pins};
+  }else{
+   s.towerDrill={goal,count:g.stack.length};
+   if(qual)s.towerDrill.qual86=true;
+   const a=pi+.285,offset=qual?(hasSideRollers(r)?2.25:.6):0,lift=qual?8:10;
+   Object.assign(r,{x:g.x-32*Math.cos(a)-offset*Math.sin(a),
+    z:g.z-32*Math.sin(a)+offset*Math.cos(a),a,lift,liftTarget:lift});
+  }
  }else if(preset==='testBrake'){
   Object.assign(r,{x:-25,z:-59,lift:spec.liftMax,liftTarget:spec.liftMax});
   s.brakeDrill=true;
  }else if(preset==='testGoal'){
   const g=s.goals.find(g=>g.q===1&&g.c==='R');
   // Start slightly off center with the preload raised above the red goal.
-  if(nov){r.pin=r.feed.item;r.feed=null}
+  if(nov){r.pin=flip(r.feed.item);r.feed=null}
   Object.assign(r,{x:g.x+13.8,z:g.z+.95,a:pi,claw:.12,clawTarget:.12,
    lift:topHeight(g),liftTarget:topHeight(g)});
  }else if(preset==='testAuton'){
@@ -609,6 +653,7 @@ function testPosition(preset){
  enter();measureTestArea();testCamera(true,atWall);
  if(s.autonDrill)testCamera(false);
  if(preset==='testGoal'||preset==='testStack'){az=-pi;el=.63}
+ if(s.scoreDrill){az=-pi;el=.43}
  if(s.towerDrill){az=-r.a;el=.44}
  if(s.collisionDrill){az=0;el=1.08}
  $('engineInfo').textContent='cannon-es / '+Math.round(1/dt)+' Hz';
@@ -656,13 +701,15 @@ function ramHint(r,sw){
  const next=colorName[toggleColor(sw,-toggleOrientation(sw))];
  if(sw.ram)return 'Turning to '+next;
  if(sw.delay>0)return color+' toggle';
+ if(r.lift>ramLiftMax&&(s.ramDrill||r.ramLock===sw.q||sw.c!==(s.solo?home(sw.q):r.c)))
+  return 'Lower the lift to '+ramLiftMax+' in or less before ramming';
  const gap=wall-r.rad-x*r.x-z*r.z;
  if(r.ramLock===sw.q)return color+' toggle · Drive 2 in clear before the next hit';
  if(!s.ramDrill&&sw.c===(s.solo?home(sw.q):r.c))return '';
  const aligned=x*Math.cos(r.a)+z*Math.sin(r.a)<-.9&&Math.abs(x*r.z-z*r.x)<12.9;
  if(!aligned)return s.ramDrill?'Aim the rear at the middle of the wall bar':'';
  if(gap<ramClearance)return 'Pull forward for a run-up';
- const reverse=wantsPadHints()?'Pull left stick back':'Hold '+keyText('v');
+ const reverse='Hold '+controlHint('v');
  return reverse+' to ram · '+color+' → '+next;
 }
 function testReadings(r){
@@ -712,19 +759,35 @@ function testReadings(r){
  const hint=ram?ram:r.righting||r.feed?.phase==='through'||isNov(r)&&(r.feed||frontCup)?pickupInstructions(r):r.ttl>0?r.note:
   isNov(r)&&rearTarget(s,r)?pickupInstructions(r):
   r.balance>.62?'Wheels lifting · Ease off to settle':
-  s.brakeDrill?(wantsPadHints()?'Left stick up to '+Math.round(maxRpm(r))+' rpm, then pull fully back':
+  s.brakeDrill?(wantsPadHints()?padText('w')+' to '+Math.round(maxRpm(r))+' rpm, then '+padText('s'):
    'Hold '+keyText(cfg.tank?'w':'d')+' to '+Math.round(maxRpm(r))+' rpm, then hold '+keyText('v')+' to reverse'):
-  sw&&!isNov(r)?'Wall contact · '+(sw.delay>0?'Turning':colorName[sw.c])+' · '+controlHint('q','A')+' to pulse':
+  sw&&!isNov(r)?'Wall contact · '+(sw.delay>0?'Turning':colorName[sw.c])+' · '+controlHint('q')+' to pulse':
   r.cup||r.pin?'Holding '+(r.cup&&r.pin?'cup and pin':r.cup?'cup':'pin'):
-  pickupInstructions(r)||'Drag to orbit · Scroll to zoom · '+controlHint('c','View',keyText('c'))+' to switch view';
- if(s.collisionDrill){
-  const forward=wantsPadHints()?'Push the left stick forward':'Hold '+keyText(cfg.tank?'w':'d');
+  pickupInstructions(r)||'Drag to orbit · Scroll to zoom · '+controlHint('c')+' to switch view';
+ if(s.scoreDrill){
+  const {goal,count,points}=s.scoreDrill,g=s.goals[goal],m=towerSocket(g),c=gripCenter(r);
+  const depth=m.y+halfPiece-c.y,offset=dist(c,m);
+  const up=controlHint('i'),down=controlHint('k'),score=controlHint('x');
+  const angle=az+r.a;
+  const key=cfg.tank?'w':Math.abs(Math.cos(angle))>Math.SQRT1_2?(Math.cos(angle)>0?'d':'a'):(Math.sin(angle)>0?'s':'w');
+  const drive=wantsPadHints()?'Use '+padText('w'):'Hold '+keyText(key);
+  const retry=' · Select Stack score to retry';
+  write('testHint',g.stack.length<count?'Tower knocked over'+retry:
+   g.stack.length===count+2?'Stack seated · +'+(scores(s).R.pins-points)+' points'+retry:
+   !r.cup?s.parts.some(p=>p.air?.owner===r.id&&!p.air.tumble)?'Pair falling':'Missed'+retry:
+   r.cupSocket===goal?'Cup depth '+Math.max(0,depth).toFixed(1)+' / 3.0 in · '+score+' to release':
+   depth>.02?up+' to lift clear of the pin':
+   !onGoal(r,g)&&offset>socketMouth?drive+' against the goal · '+offset.toFixed(1)+' in off center':
+   offset>socketMouth?'Let the lift settle · '+offset.toFixed(1)+' in off center':
+   down+' to lower · '+Math.max(0,-depth).toFixed(1)+' in above the pin');
+ }else if(s.collisionDrill){
+  const forward=wantsPadHints()?'Use '+padText('w'):'Hold '+keyText(cfg.tank?'w':'d');
   const peak=s.collisionDrill.peak;
   write('testHint',peak>0?'Peak pin speed '+peak.toFixed(1)+' in/s  \u00b7  Select Pin collision to reset':
    forward+' to knock the first pin into the other two');
  }else if(s.towerDrill){
   const {goal,count}=s.towerDrill,left=s.goals[goal].stack.length;
-  const forward=wantsPadHints()?'Push the left stick forward':'Hold '+keyText(cfg.tank?'w':'d');
+  const forward=wantsPadHints()?'Use '+padText('w'):'Hold '+keyText(cfg.tank?'w':'d');
   const preset=s.towerDrill.qual86?'Qual 86':'Tower impact';
   const speed=s.towerDrill.approach;
   const result=speed===undefined?'':speed.toFixed(1)+' in/s approach · ';
@@ -837,7 +900,7 @@ document.addEventListener('click',async e=>{
   if(a==='flipPin')return dispatchAction('f');
   if(a==='testFeed'||a==='testDrop'||a==='testRight')return testPosition(a);
  }
- if(['test','testReset','testAuton','testCup','testStack','testWall','testGoal','testBrake','testTower','testQual86','testCollision'].includes(a))return testPosition(a);
+ if(['test','testReset','testAuton','testCup','testStack','testWall','testGoal','testScore','testBrake','testTower','testQual86','testCollision'].includes(a))return testPosition(a);
  if(a==='testCam')return testCamera(!followBot,s.bots[0].toggleContact>=0);
  if(s.mode==='test'&&Object.hasOwn(testMotors,a)){
   const [motor,value]=testMotors[a];
@@ -851,7 +914,9 @@ document.addEventListener('click',async e=>{
   return show('controller','Controller setup',padGuide()+btn('close','Got it',true))
  }
  if(a==='settings')return settings();
- if(a==='keyboard')return openKeyboard();
+ if(a==='keyboard')return openControls();
+ if(a==='edit-xbox'||a==='edit-v5')return openControls(a.slice(5));
+ if(activePanel==='padBindings'&&a!=='close')return editPad(a);
  if(activePanel==='keyboard'&&a!=='close')return editKeys(a);
  if(a==='audio'){show('audio','Sound',soundRows()+btn('saveSound','Save sound settings',true));return connectSoundRows()}
  if(a==='saveSound'){savePreferences();return pause()}
@@ -890,6 +955,9 @@ function dispatchAction(key){
  else action(s,s.bots[player],key);
 }
 window.addEventListener('keydown',e=>{
+ if(activePanel==='padBindings'&&padDraft.waiting&&e.key==='Escape'){
+  e.preventDefault();padDraft.waiting='';updatePadEditor('Listening canceled.');return;
+ }
  if(captureKey(e))return;
  if(!e.repeat)sound.unlock();
  if(activePanel==='selector'&&e.key.startsWith('Arrow')){
@@ -934,8 +1002,8 @@ function controls(){
  if(modal.open||s.countdownMs>0||s.phase!=='drive'||!padFocused)return drivePacket({});
  const x=+!!keys.d-+!!keys.a,z=+!!keys.s-+!!keys.w;
  let f=Math.cos(az),h=Math.sin(az);
- const useStick=!!(padInput.x||padInput.z),release=!!(padInput.release||keys.i&&keys.k);
- return drivePacket({...padInput,tank:useStick||cfg.tank,slow:!!keys.shift,reverse:!!keys.v,
+ const useStick=!!(padInput.x||padInput.z),release=!!(padInput.release||keys.release||keys.i&&keys.k);
+ return drivePacket({...padInput,tank:useStick||cfg.tank,slow:!!(keys.shift||padInput.slow),reverse:!!(keys.v||padInput.reverse),
   feed:!!(padInput.feed||keys.g),release,lift:release?-1:padInput.lift||(+!!keys.i-+!!keys.k),
   toggle:padInput.toggle||keyboardToggle(),
   jaw:hasFixedRollers({model:driverModel()})?0:padInput.jaw||(+!!keys.o-+!!keys.p),
@@ -943,26 +1011,26 @@ function controls(){
 }
 function pickupInstructions(r){
  const msg=pickupHint(s,r);
- if(msg==='Run through intake')return 'Hold '+controlHint('e','RT','R2')+' to feed from rear to front';
- if(msg==='Resume rear intake')return controlHint('e','RT','R2')+' to resume  /  '+controlHint('b','B')+' to return';
+ if(msg==='Run through intake')return 'Hold '+controlHint('e')+' to feed from rear to front';
+ if(msg==='Resume rear intake')return controlHint('e')+' to resume  /  '+controlHint('b')+' to return';
  if(r.feed?.phase==='through')return msg+' · '+Math.round(r.feed.t*100)+'%';
  if(!msg)return '';
- if(msg==='Close the pneumatic claw'||msg==='Close the motorized claw')return controlHint('p','D-pad down')+' or '+controlHint('e','RT','R2')+' to grip';
- if(msg.startsWith('Intake the tipped '))return 'Hold '+controlHint('e','RT','R2')+' to lift the '+msg.slice('Intake the '.length);
+ if(msg==='Close the pneumatic claw'||msg==='Close the motorized claw')return controlHint('p')+' or '+controlHint('e')+' to grip';
+ if(msg.startsWith('Intake the tipped '))return 'Hold '+controlHint('e')+' to lift the '+msg.slice('Intake the '.length);
  if(msg.startsWith('Keep intaking to lift the ')){
   const piece=msg.slice('Keep intaking to lift the '.length);
-  return r.rollerMotor>0?'Lifting the '+piece:'Keep holding '+controlHint('e','RT','R2')+' to lift the '+piece;
+  return r.rollerMotor>0?'Lifting the '+piece:'Keep holding '+controlHint('e')+' to lift the '+piece;
  }
  if(msg==='Pull cup upright'){
   if(r.rollerMotor>0&&!wantsPadHints())return 'Hold '+keyText('v')+' to back up and right the cup';
-  return 'Hold '+controlHint('e','RT','R2')+' + '+controlHint('v','pull the left stick back')+' to pull the cup upright';
+  return 'Hold '+controlHint('e')+' + '+controlHint('v')+' to pull the cup upright';
  }
- if(msg==='Run rear intake')return r.lift>.5?'Lower the lift before feeding':'Hold '+controlHint('g','A')+' to feed the tipped pin';
- if(msg==='Pin staged')return colorName[r.feed.item[0]]+' up · '+controlHint('f','Y')+' to flip';
- if(msg==='Intake the upright cup')return controlHint('e','RT','R2')+' · Intake the upright cup';
- if(msg==='Back up while running intake')return controlHint('v','Pull left stick back')+' + '+controlHint('e','RT','R2')+' to reverse and intake';
- if(msg==='Intake the upright pin')return controlHint('e','RT','R2')+' · Intake the upright pin';
- if(msg==='Intake the upright stack')return controlHint('e','RT','R2')+' · Grip the whole stack';
+ if(msg==='Run rear intake')return r.lift>.5?'Lower the lift before feeding':'Hold '+controlHint('g')+' to feed the tipped pin';
+ if(msg==='Pin staged')return colorName[r.feed.item[0]]+' up · '+controlHint('f')+' to flip';
+ if(msg==='Intake the upright cup')return controlHint('e')+' · Intake the upright cup';
+ if(msg==='Back up while running intake')return controlHint('v')+' + '+controlHint('e')+' to reverse and intake';
+ if(msg==='Intake the upright pin')return controlHint('e')+' · Intake the upright pin';
+ if(msg==='Intake the upright stack')return controlHint('e')+' · Grip the whole stack';
  return msg;
 }
 const autonBreakMs=10000;
@@ -1041,14 +1109,15 @@ function hud(){
  $('hands').innerHTML='<span class="'+(shownPin&&'RBY'.includes(shownPin[0])?shownPin[0]:'')+'">'+safe(pin)+'</span><span>'+(transfer?.some(v=>!isPin(v))?'Feeding cup':r.righting&&!liftingPin?'Righting cup':r.cup?r.cup==='c'?'Clear ↑':'Gray ↑':'No cup')+'</span>';
  const ram=ramHint(r,sw);
  let hint=transfer?pickupInstructions(r):load&&(load.delivery||load.reset||load.rise)?(loadHint(load,r)||(r.rollerDrive>0&&load.delivery?.robot===r.id?'Taking in the load':'Hold steady to grip')):auto?'Autonomous • control starts at 1:45':ram?ram:r.feed||r.righting?pickupInstructions(r):r.ttl>0?r.note:
+  sw&&r.toggleContact===sw.q&&sw.c===(s.solo?home(sw.q):r.c)?'Move clear of the toggle for yellow points':
   isNov(r)&&rearTarget(s,r)?pickupInstructions(r):
   goal&&(!s.solo&&goal.c===opposite(r.c))?'Protected goal':
   goal&&end&&goal.q===4?'Center locked':
-  !isNov(r)&&sw&&sw.c!==(s.solo?home(sw.q):r.c)?controlHint('q','A')+' · Set wall toggle':
+  !isNov(r)&&sw&&sw.c!==(s.solo?home(sw.q):r.c)?controlHint('q')+' · Set wall toggle':
   load&&queue&&!queue.length?'Supply empty':
   load&&index<0?'Use the '+queue[0].side+' loader':
   load&&queue&&(s.queue||!roomFor(r,queue[index]))?'Make room for the next load':
-  load&&(!r.cup||!r.pin)?controlHint('l',isNov(r)?'LS click':'Y',isNov(r)?'D-pad left':'Y')+' · Load from corner':
+  load&&(!r.cup||!r.pin)?controlHint('l')+' · Load from corner':
   pickupInstructions(r)||(end?'Finish inside the diamond':midpoint(r)?'Midfield · +8 if you finish here':'');
  $('status').textContent=auto&&autonHud(s,player)||(r.balance>.62?'Wheels lifting · Ease off to settle':hint);
 }
@@ -1099,6 +1168,11 @@ function frameLoop(now){
   if(s.phase==='done'&&activePanel!=='end'&&activePanel!=='runs')endScreen();
  }
  sound.update(s,s.bots[player],playing&&!s.countdownMs&&!s.paused&&s.phase!=='done'&&!modal.open);
+ // Use render time so a guest's view eases between network updates too.
+ if(seat&&!drag){
+  if(skillsReview&&!skillsReview.running)trackRobot(1);
+  else if(skillsReview||!s.paused&&s.phase!=='done')trackRobot(1-Math.exp(-elapsed/.32));
+ }
  if(dirty)drawScene();
  requestAnimationFrame(frameLoop);
 }

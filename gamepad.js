@@ -30,6 +30,11 @@ try{
 document.addEventListener('change',e=>{
  const k=e.target.dataset?.v5;
  if(!Object.prototype.hasOwnProperty.call(v5Options,k))return;
+ if(k!=='faces'&&!!v5Prefs[k]!==e.target.checked){
+  changePadAxis(padLayouts.v5,{sticks:'swap-sticks',drive:'invert-drive',turn:'invert-turn'}[k]);
+  try{localStorage.setItem(padStorage('v5'),JSON.stringify(padLayouts.v5))}catch{}
+  syncControls();
+ }
  v5Prefs[k]=e.target.checked;
  try{localStorage.setItem(v5PrefKey,JSON.stringify(v5Prefs))}catch{}
 });
@@ -63,10 +68,10 @@ function v5Buttons(pad,raw){
  for(let i=12;i<16;i++)down[i]||=!!raw[i+4];
  return down;
 }
-function stickAxis(value){
+function stickAxis(value,dead=.15){
  if(!Number.isFinite(value))return 0;
  const abs=Math.abs(value);
- return abs<=.15?0:Math.sign(value)*Math.min(1,(abs-.15)/.85);
+ return abs<=dead?0:Math.sign(value)*Math.min(1,(abs-dead)/(1-dead));
 }
 // The assigned seat controls the bindings in an online match.
 function driverModel(){
@@ -75,50 +80,48 @@ function driverModel(){
 }
 function useNovControls(){return driverModel()==='tpsmo'}
 function useAirJaws(id){return pneumatic({model:id})}
-function clawGuide(id){
- const release='Press <b>LB + LT</b> together to release the load and lower the lift.';
- if(hasFixedRollers({model:id}))return release+' The roller spacing stays fixed. Use <b>RT / RB</b> to run the intake in either direction.';
- return release+' With the lift fully down, hold both to keep the claw open. Let go of either to close it.'+
-  (jawOnly({model:id})?'':' <b>RT / RB</b> still control the rollers at the bottom.');
+function clawGuide(id,d=currentPad()){
+ const release=padReleaseText(d);
+ const eject=padText('eject',d,id),intake=padText('e',d,id);
+ const tip=release==='—'?'Assign release and lower in Controls.':'Hold <b>'+release+'</b> to release the load and lower the lift.';
+ if(hasFixedRollers({model:id}))return tip+' The roller spacing stays fixed. Use <b>'+intake+' / '+eject+'</b> to run the intake in either direction.';
+ return tip+' With the lift down, keep holding to open the claw. Release to close it.'+
+  (jawOnly({model:id})?'':' <b>'+intake+' / '+eject+'</b> still control the rollers at the bottom.');
 }
-function padPickupGuide(id){
+function padPickupGuide(id,d=currentPad()){
+ const name=k=>padText(k,d,id);
+ const intake=name('e'),back=name('s');
  switch(id){
-  case 'tpsmo':return 'Press Y to flip the preload yellow end up. The flipper returns automatically. To right a tipped cup, lower the empty front claw around it, hold RT and pull the left stick back. For a tipped pin, hold A with the pin behind the robot. Wait for the pin to reach the flipper, then press Y.';
-  case 'clawscade':return 'Center an upright pin, cup or stack between the open jaws. Press D-pad down to close the pneumatic claw or RT to grip automatically. Back up to the wall bar and press A to pulse the flaps.';
-  case 'banshee':return 'Back the robot up to a piece with the lift down. Hold RT to feed from the rear into the front bands. Let go to pause, or hold RB to reverse.';
-  case 'dr4b-air':return 'Lower the lift and back up to the piece. Hold RT to feed from the rear into the front pneumatic claw. Let go to pause, or hold RB to reverse.';
-  case 'dr4b-roller':return 'Lower the roller claw, face an upright pin, cup or stack and hold RT. Stop the rollers between pickups.';
-  default:return 'To collect a cup, center it between the front rollers, pull the left stick back and hold RT.';
+  case 'tpsmo':return 'Press '+name('f')+' to flip the preload. For a tipped cup, lower the empty front claw around it and hold '+intake+' with '+back+'. For a tipped pin, hold '+name('g')+' with the pin behind the robot. When staged, press '+name('f')+'.';
+  case 'clawscade':return 'Center a piece between the open jaws. Use '+name('p')+' to close or '+intake+' to grip automatically. Back up to the bar and press '+name('q')+' to pulse the flaps.';
+  case 'banshee':case 'dr4b-air':return 'Back up to a piece with the lift down. Hold '+intake+' to feed from the rear. Release to pause or hold '+name('eject')+' to reverse.';
+  case 'dr4b-roller':return 'Face the piece, lower the roller claw and hold '+intake+'. Stop the rollers between pickups.';
+  default:return 'To collect a cup, center it between the front rollers and hold '+intake+' while reversing with '+back+'.';
  }
 }
 function padLegend(){
- const id=driverModel(),nov=id==='tpsmo',bands=hasFixedRollers({model:id}),flaps=hasFlaps({model:id});
- const v5=usingV5()||!padOnline();
- const lift=v5?'L1 / L2':'LB / LT',rollers=v5?'R2 / R1':'RT / RB';
- const aliases={LT:'L2',LB:'L1',RT:'R2',RB:'R1'};
- const format=msg=>v5?msg.replace(/\b(LT|LB|RT|RB)\b/g,k=>aliases[k]):msg;
- return `<p><b>${robotName(id)}</b> · ${format(padPickupGuide(id))}</p>
- <p>${format(clawGuide(id))}</p>
- <div class="padMap">
- <kbd>Left stick ↕</kbd><span>Drive forward / backward</span>
- <kbd>Right stick ↔</kbd><span>Turn left / right</span>
- <kbd>${lift}</kbd><span>Lift up / down</span>
- <kbd>${lift.replace('/','+')}</kbd><span>Release and lower${bands?'':' / hold open at bottom'}</span>
- <kbd>${rollers}</kbd><span>${hasThroughIntake({model:id})?'Rear intake / reverse':jawOnly({model:id})?'Auto-grip / release':bands?'Rollers in / out':'Front intake / eject'}</span>
- ${nov?'<kbd>'+format('RT')+' + LS ↓</kbd><span>Pull a tipped cup upright</span>':''}
- ${bands?'':'<kbd>D-pad ↑ ↓</kbd><span>'+(useAirJaws(id)?'Fully open / close pneumatic claw':'Open / close claw')+'</span>'}
- <kbd>X / B</kbd><span>Score / drop load</span>
- ${nov?'<kbd>A / Y</kbd><span>Hold rear intake / flip staged pin</span>':'<kbd>A / Y</kbd><span>Pulse '+(flaps?'flaps':'toggle')+' / load</span>'}
- ${nov?'<kbd>Left stick ↓</kbd><span>Ram the bar with the rear to reverse the toggle</span>':v5?'':'<kbd>D-pad ← →</kbd><span>Reverse / forward '+(flaps?'flaps':'toggle')+'</span>'}
- <kbd>${v5?'D-pad ← →':'LS / RS click'}</kbd><span>${nov?'Load / flip cup':'Flip pin / cup'}</span>
- ${v5?'':'<kbd>View / Menu</kbd><span>Camera / pause</span>'}
- </div><p>Use the D-pad to move through menus, A to select and B to go back.${v5?' Use the on-screen buttons for camera and pause.':''}</p>`;
+ const id=driverModel(),nov=id==='tpsmo',bot={model:id},d=padOnline()?currentPad():'v5';
+ const k=key=>padText(key,d,id),pair=(a,b)=>k(a)+' / '+k(b);
+ const items=[
+  [pair('w','s'),'Drive forward / backward'],[pair('a','d'),'Turn left / right'],
+  [pair('i','k'),'Lift up / down'],[padReleaseText(d),'Release and lower'],
+  [pair('e','eject'),hasThroughIntake(bot)?'Rear intake / reverse':jawOnly(bot)?'Grip / release':'Intake / eject'],
+  ...(!hasFixedRollers(bot)?[[pair('o','p'),'Open / close claw']]:[]),
+  [pair('x','b'),'Score / drop'],[pair('f','r'),'Flip pin / cup'],[k('l'),'Match load'],
+  ...(nov?[[k('g'),'Rear intake'],[k('s'),'Ram the bar at a lift height of 3 in or less']]:
+    [[k('q'),hasFlaps(bot)?'Pulse flaps':'Pulse toggle'],[pair('rev','fwd'),'Toggle left / right']]),
+  [k('shift'),'Precision'],[k('v'),'Reverse straight'],[k('c'),'Camera'],[k('pause'),'Pause']
+ ];
+ return '<p><b>'+padNames[d]+' · '+robotName(id)+'</b> '+padPickupGuide(id,d)+'</p><p>'+clawGuide(id,d)+'</p>'+
+  '<div class="padMap">'+items.filter(([v])=>v!=='—'&&v!=='— / —').map(([v,label])=>'<kbd>'+v+'</kbd><span>'+label+'</span>').join('')+
+  '</div><p>Menu controls stay the same. Move with the D-pad, select with A and go back with B. You can also use the on-screen camera and pause buttons.</p>';
 }
-function padGuide(){
+function padGuide(editable=true){
  return `<div class="padGuide">
  <div class="padLine${padOnline()?' connected':''}"><i data-icon="controller"></i><strong id="padInfo">${safe(padState||'V5 or Xbox · Press a button')}</strong></div>
+ ${editable?controlButtons(false):''}
  <p>For <b>VEX V5</b>, turn the controller off and connect a micro-USB data cable. Stay on the charging screen. With this page active, press any button except Power.</p>
- <p>For <b>Xbox</b>, connect and press a button. Both use split arcade in every camera view.</p>
+ <p>For <b>Xbox</b>, connect and press a button. Both start with split arcade. Customize either layout before connecting.</p>
  <div id="padLive" hidden>
   <div class="padMeters">
    <div>Drive <b id="padDrive"></b></div><div>Turn <b id="padTurn"></b></div><div>Lift <b id="padLift"></b></div>
@@ -127,7 +130,7 @@ function padGuide(){
   <details id="v5Tune" hidden>
    <summary>Test and adjust V5 controls</summary>
    <p>Menu shortcuts are off while testing. Press A and X to check the labels above. Pushing forward and turning right should give positive readings.</p>
-   ${Object.entries(v5Options).map(([k,label])=>`<label>${label}<input type="checkbox" data-v5="${k}"${v5Prefs[k]?' checked':''}></label>`).join('')}
+   ${Object.entries(v5Options).filter(([k])=>k==='faces').map(([k,label])=>`<label>${label}<input type="checkbox" data-v5="${k}"${v5Prefs[k]?' checked':''}></label>`).join('')}
    <p>Changes apply immediately. Close this section to resume menu controls.</p>
   </details>
  </div>
@@ -167,16 +170,23 @@ function setPadState(state){
 function syncControls(){
  const model=driverModel(),nov=model==='tpsmo',bands=hasFixedRollers({model}),flaps=hasFlaps({model});
  const intake=hasThroughIntake({model})?'Rear intake':jawOnly({model})?'Grip / release':bands?'Bands':hasFloorFeed({model})?'Intake':'Rollers';
- const v5=usingV5(),lift=v5?'L1 / L2':'LB / LT',rollers=v5?'R2 / R1':'RT / RB';
- const controller=nov?
-  [['LS / RS','Drive / turn'],['A','Rear intake'],['Y','Flip pin'],[rollers,'Claw rollers'],[lift,'Lift'],['X','Score']]:
-  [['LS ↕','Drive'],['RS ↔','Turn'],[lift,'Lift'],[rollers,intake],...(bands?[]:[['↑ / ↓','Claw']]),['X','Score'],['A',flaps?'Flaps':'Toggle']];
+ const d=currentPad(),k=key=>padText(key,d,model),pair=(a,b)=>k(a)+' / '+k(b);
+ const drivePair=(a,b)=>{
+  const codes=padLayouts[d].map;
+  const axis=codes[a].slice(0,2);
+  if(Object.hasOwn(stickNames,codes[a])&&codes[b]===axis+'+'&&codes[a]===axis+'-')
+   return (axis[0]==='L'?'LS':'RS')+(axis[1]==='Y'?' ↕':' ↔');
+  return pair(a,b);
+ };
+ const controller=[[drivePair('w','s'),'Drive'],[drivePair('a','d'),'Turn'],[pair('i','k'),'Lift'],
+  [pair('e','eject'),intake],...(nov?[[k('g'),'Rear intake'],[k('f'),'Flip pin']]:bands?[]:[[pair('o','p'),'Claw']]),
+  [k('x'),'Score'],...(nov?[]:[[k('q'),flaps?'Flaps':'Toggle']])];
  for(const id of ['keys','testKeys']){
   const el=$(id);
   if(!el)continue;
   const inGame=id==='keys';
   const hints=wantsPadHints()?controller.slice():keyboardHints(model,inGame);
-  if(wantsPadHints()&&inGame)hints.push([nov?(v5?'←':'LS click'):'Y','Load','load']);
+  if(wantsPadHints()&&inGame)hints.push([k('l'),'Load','load']);
   el.innerHTML=hints.map(([key,title,tag])=>
    '<span><kbd'+(tag==='load'?' class="loadKey"':'')+'>'+safe(key)+'</kbd> '+safe(title)+'</span>').join('');
  }
@@ -190,12 +200,12 @@ function moveChoice(node){
  if(!node)return;
  padChoice=node;node.classList.add('padFocus');node.focus({preventScroll:true});node.scrollIntoView({block:'nearest'});
 }
-function padNavigate(tap){
+function padNavigate(tap,mappedPause=false){
  if(tap(1)){
   if(modal.open)closePanel();else if(previewing)menu();
   return;
  }
- if(tap(9)&&activePanel==='pause'){closePanel();return}
+ if((tap(9)||mappedPause)&&activePanel==='pause'){closePanel();return}
  const selector=modal.open?'#modal button:not(.plain), #modal select, #modal input[type=checkbox], #modal input[type=range], #modal summary':
   previewing?'#preview [data-act="play"],#preview [data-act="chooseRobot"],#preview [data-act="robots"],#preview [data-act="cam"],#preview [data-act="exit"]':
   '#home nav button,#home header button,#home footer [data-act="controller"]';
@@ -239,8 +249,11 @@ function pollPad(){
   else error='Controller input unavailable';
  }catch{error='Controller input blocked'}
  const compatible=p=>p.mapping==='standard'||(/xbox|xinput/i.test(p.id)&&p.axes.length>=4&&p.buttons.length>=16);
- const pad=pads.find(isV5Pad)||pads.find(p=>p.index===padId&&compatible(p))||pads.find(compatible);
+ const editing=activePanel==='padBindings'&&padDraft;
+ const target=editing&&pads.find(p=>editing.device==='v5'?isV5Pad(p):!isV5Pad(p)&&compatible(p));
+ const pad=target||pads.find(isV5Pad)||pads.find(p=>p.index===padId&&compatible(p))||pads.find(compatible);
  if(!pad){
+  if(editing)listenForPad(null);
   const lost=padOnline();
   padId=null;padButtons=[];padV5=false;sticksMoved=false;clearChoice();
   if($('padLive'))$('padLive').hidden=true;
@@ -257,26 +270,22 @@ function pollPad(){
  const tap=i=>!!down[i]&&!padButtons[i]&&!connected;
  const pressed=down.some((held,i)=>held&&!padButtons[i]);
  if(pressed)sound.unlock();
- const held=i=>+!!down[i];
- // Split arcade is always robot-relative, independent of the camera and keyboard.
- const swap=v5&&v5Prefs.sticks;
- const rightY=pad.axes.length===10?5:3;
- // Raw V5 Y is positive forward. A standard browser mapping already
- // supplies negative Y forward, as expected by the drivetrain.
- const invertY=v5&&((pad.mapping!=='standard')!==!!v5Prefs.drive);
- const sample={x:stickAxis(pad.axes[swap?0:2])*(v5&&v5Prefs.turn?-1:1),
-  z:stickAxis(pad.axes[swap?rightY:1])*(invertY?-1:1),
-  lift:held(4)-held(6),intake:held(7)-held(5),jaw:held(12)-held(13),toggle:v5?0:held(15)-held(14)};
- const moving=!!(sample.x||sample.z);
+ const device=currentPad(),layout=padLayouts[device];
+ const values=padValues(pad,down,device,layout.dead);
+ const {sample,buttons}=mappedPad(layout,values,driverModel());
+ const before=previousPadActions;
+ const triggered=k=>buttons[k]&&!before[k]&&!connected;
+ previousPadActions=buttons;
+ const moving=!!(sample.x||sample.z||sample.jaw||sample.intake||sample.lift||sample.toggle||sample.feed||
+  sample.release||sample.reverse||sample.slow||Object.values(buttons).some(Boolean));
  if(keyboardLast&&(pressed||(moving&&!sticksMoved))){keyboardLast=false;syncControls()}
  sticksMoved=moving;
- sample.release=!!(held(4)&&held(6));
- if(sample.release)sample.lift=-1;
- const nov=useNovControls();
- if(hasFixedRollers({model:driverModel()}))sample.jaw=0;
- if(nov){
-  sample.toggle=0;
-  sample.feed=!!held(0);
+ if(activePanel==='padBindings'){
+  const listening=!!padDraft.waiting;
+  listenForPad(pad,v5,down);
+  if(listening){
+   padNavigates=false;clearChoice();padButtons=down;return;
+  }
  }
  if(skillsReview){
   reviewPad(tap);
@@ -284,20 +293,19 @@ function pollPad(){
   if(modal.open&&previewPad(sample,down)){
    padNavigates=false;clearChoice();padButtons=down;return;
   }
-  const navigation=[0,1,9,12,13,14,15].some(tap);
+  const mappedPause=activePanel==='pause'&&triggered('pause');
+  const navigation=mappedPause||[0,1,9,12,13,14,15].some(tap);
   if(connected||navigation)padNavigates=true;
-  if(padNavigates&&(!padChoice?.isConnected||navigation))padNavigate(tap);
+  if(padNavigates&&(!padChoice?.isConnected||navigation))padNavigate(tap,mappedPause);
  }else{
   clearChoice();
-  if(tap(9)){pause()}
+  if(triggered('pause'))pause();
   else{
-   if(tap(8))changeCamera();
-   if(s.phase==='drive'&&!s.paused){
+   if(triggered('c'))changeCamera();
+   if(s.phase==='drive'&&!s.paused&&!s.countdownMs){
     padInput=sample;
-    const bindings=[[1,'x'],[2,' '],[3,nov?'f':'l'],[v5?14:10,nov?'l':'f'],[v5?15:11,'r']];
-    if(!nov)bindings.push([0,'q']);
-    for(const [button,key] of bindings){
-     if(tap(button))dispatchAction(key);
+    for(const [key,command] of Object.entries(padCommands)){
+     if(triggered(key))dispatchAction(command);
     }
    }
   }

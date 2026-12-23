@@ -251,6 +251,7 @@ function contestDrive(s,r,m,profile){
  const attack=m.plan.kind==='ram'&&t.c!==r.c&&!t.ram&&!t.delay;
  if(!attack)r.ramRun=false;
  if(!isNov(r)&&rearSwitch(s,r)===t){
+  if(t.c===r.c)return [-x,-z,.22];
   if(attack)action(s,r,'q');
   return [0,0];
  }

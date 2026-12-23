@@ -690,6 +690,69 @@ dialog:has(#tank) [data-act="keyboard"]{margin:0;background-color:#1d3048}
  .bindingBar button{font-size:14px;padding:10px 12px;min-width:0}
  #keyGuide,dialog .keyCombo{line-height:1.35}
 }
+/* Device controls */
+.controlDevices{display:grid;grid-template-columns:1.22fr .85fr 1fr;gap:7px;margin:12px 0}
+.controlDevices.padsOnly{grid-template-columns:repeat(2,minmax(0,1fr))}
+.controlDevices button,dialog:has(#tank) .controlDevices button{color:#dfebfb;background:#1c2b40;border:1px solid #40516c;min-width:0;padding:12px 4px;font-size:13px;text-transform:none;letter-spacing:0}
+.controlDevices button:hover,dialog:has(#tank) .controlDevices button:hover{border-color:#ff995c;color:#ffbb8c}
+.keyTools{display:flex;align-items:center;gap:14px}
+.keyTools #keyGuide{flex:1}
+#clearKey,.padShortcuts button,.padBinding button{font:600 13px var(--type);padding:7px 10px;background:#203149;border-color:#435672;border-radius:7px;min-height:32px;text-transform:none}
+#clearKey:disabled{opacity:.45}
+#clearKey:hover,.padShortcuts button:hover,.padBinding button:hover{border-color:#ff995c;color:#ffbc93}
+.binding button[data-empty=true]:not([aria-pressed=true]),.padBinding select[data-empty=true]{color:#92a6c0;background:#101c2d}
+dialog:has(#padEditor){width:min(960px,96vw);padding:22px 26px;scrollbar-width:thin}
+dialog[open]:has(#padEditor),#padEditor{display:flex;flex-direction:column;min-height:0}
+#padEditor{gap:11px}
+dialog:has(#padEditor) .error:empty{display:none}
+.bindInfo,.padShortcuts{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#padMessage{margin:6px 0 0;line-height:1.4;flex:1;min-height:1.4em}
+#livePad{font-size:12px;color:#80dfcb;text-align:right;max-width:40%;font-variant-numeric:tabular-nums}
+.padTuning{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;background:#0c1727;border:1px solid #33435a;border-radius:11px;padding:12px 15px 7px}
+.padTuning label{margin:0;display:grid;grid-template-columns:1fr auto;gap:4px;font-size:13px;font-weight:600}
+.padTuning input{grid-column:1/-1;grid-row:2;margin:0;width:100%;height:20px;accent-color:var(--orange);padding:0;cursor:pointer}
+.padTuning output{color:#ffaf7a;font-variant-numeric:tabular-nums}
+.padShortcuts{flex-wrap:wrap;justify-content:flex-start}
+.padShortcuts label{font-size:13px;margin:0 0 0 auto;gap:6px}
+#padGrid{min-height:0;overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;padding:0 6px 0 2px}
+#padGrid h3{font:700 13px var(--type);text-transform:uppercase;letter-spacing:1.3px;color:#ffa36c;margin:5px 0 8px}
+#padGrid section+section{margin-top:14px}
+.padBinding{display:grid;grid-template-columns:minmax(0,1fr) minmax(136px,38%) 64px;align-items:center;gap:8px;border-top:1px solid #304058;padding:4px 0}
+.padBinding label{font-size:14px;line-height:1.25;color:#e1eaf6;margin:0;overflow-wrap:anywhere}
+.padBinding select{width:100%;padding:5px 7px;border-color:#42536e;min-height:32px;color:#fff;font:600 13px var(--type)}
+.padBinding button[aria-pressed=true]{background:#ff9a5d;color:#132238;border-color:#ffb888}
+.padBinding:has([aria-pressed=true]) label{color:#ffb580}
+#padEditor .bindingBar{margin:0;padding-top:11px;align-items:center}
+#padEditor .bindingBar button:first-child{margin-right:auto}
+#padEditor .bindingBar button{font-size:14px;padding:10px 15px}
+#padEditor .bindingBar .primary{margin:0;min-width:0}
+.padMap{grid-template-columns:minmax(70px,1fr) minmax(0,1.3fr)}
+.padMap kbd{white-space:normal;line-height:1.35;overflow-wrap:anywhere}
+@media(max-width:780px){
+ dialog:has(#padEditor){padding:15px}
+ dialog:has(#padEditor) h2{font-size:22px}
+ #padGrid{grid-template-columns:minmax(0,1fr);gap:10px}
+ .padShortcuts{gap:5px}
+ .padShortcuts label{margin-left:0}
+ .padShortcuts button,#clearKey{font-size:12px;padding:6px}
+ .padTuning{gap:12px;padding:9px 10px 4px}
+ .padTuning label{display:flex;flex-direction:column;gap:1px;font-size:12px}
+ .padTuning input{order:3}
+ #padEditor{gap:8px}
+ .bindInfo{flex-wrap:wrap;gap:3px}
+ #livePad{max-width:100%;text-align:left}
+ #padMessage{font-size:13px;flex-basis:100%}
+ #padEditor .bindingBar{gap:6px}
+ #padEditor .bindingBar button{padding:9px;font-size:12px}
+ .padBinding{grid-template-columns:minmax(0,1fr) minmax(110px,40%) 50px;gap:5px}
+ .padBinding button,.padBinding select{padding:5px 3px;font-size:12px}
+ .padBinding label{font-size:13px}
+}
+@media(max-height:570px){
+ dialog[open]:has(#padEditor),dialog[open]:has(#bindingGrid){display:block;overflow-y:auto}
+ #padGrid,#bindingGrid{overflow:visible}
+ #padEditor .bindInfo{position:sticky;top:-3px;background:#131e2e;z-index:2;padding:6px 0}
+}
 
 /* Match auton selection and route editing */
 #testPanel [data-act="testAuton"]{color:#7decce;border-color:#39806f;grid-column:1/-1}

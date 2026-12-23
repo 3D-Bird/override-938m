@@ -28,7 +28,7 @@ const tire=r=>robotSpec(r).wheelRadius||wheelRadius;
 const maxRpm=r=>isNov(r)?600*36/84:(robotSpec(r).rpm||360);
 const topSpeed=r=>maxRpm(r)/60*2*pi*tire(r);
 const approach=(v,target,rate)=>v+clamp(target-v,-rate*dt,rate*dt);
-const home=q=>q<2?'R':'B', midpoint=r=>Math.abs(r.x)+Math.abs(r.z)<=CAD.p+r.rad*Math.SQRT2;
+const home=q=>q<2?'R':'B';
 const opposite=c=>c==='R'?'B':'R', colorName={R:'Red',B:'Blue',Y:'Yellow'};
 const flip=p=>p.length===2?p[1]+p[0]:p==='c'?'o':'c';
 const isPin=p=>!!p&&p.length===2;
@@ -282,9 +282,6 @@ function stepChutes(s){
   if(l.rise<chuteTravel)continue;
   stepLoadContact(s,l,nearby);
  }
-}
-function fitsGoal(g,count,r){
- return topHeight(g)+count*3.25<=50&&topHeight(g)<=robotSpec(r).liftMax+1.5;
 }
 const staticBody=(x,z,rad)=>({x,z,rad,inv:0,vx:0,vz:0});
 // Pin strings are ordered top first after placement. The rearward flipper
@@ -561,8 +558,10 @@ function capture(s,r,p){
  tell(r,field==='stack'?'Picked up cup and pin together':field==='pin'?'Picked up upright pin':'Picked up cup');
 }
 function canScore(s,r,g,count){
+ // Planners check their own reach. A released pin can clear the wrist,
+ // especially when it comes from the 938M flipper.
  return g&&legalSide(s,r,g)&&(s.solo||g.c!==opposite(r.c))&&
-  !(!s.solo&&g.q===4&&s.phase==='drive'&&s.time<=10)&&fitsGoal(g,count,r);
+  !(!s.solo&&g.q===4&&s.phase==='drive'&&s.time<=10)&&topHeight(g)+count*nestingPitch<=50;
 }
 // Release the actual rigid assembly. Inherit translation, yaw and the
 // measured velocity of the linkage relative to the chassis.
@@ -575,11 +574,45 @@ function freeAssembly(s,r,stack,center,eject=false,vy=r.wristVy||0){
  const pitch=r.pitch+(flex?.pitch||0),roll=r.roll+(flex?.roll||0);
  p.vy=vy;
  p.air={owner:r.id,lean:Math.hypot(pitch,roll),yaw:r.a+Math.atan2(-roll,-pitch)};
+ // A pin can already be partway into an upright floor cup on release.
+ // Catch that overlap before the general solver pushes the pair apart.
+ if(!eject&&p.y>=nestingPitch-.02&&p.y<=floorLip)enterFloorCup(s,p);
 }
 function release(s,r,eject,keepRollers=false){
  const stack=[r.cup,r.pin].filter(Boolean);
  if(!stack.length)return;
  freeAssembly(s,r,stack,gripCenter(r),eject);
+ // A cup lowered over a pin has already crossed the lip in the claw.
+ // Start it inside that socket only on release. Gravity still has to
+ // finish the slide, and motion or a second load can still prevent it.
+ if(r.cup&&!eject){
+  const p=s.parts.at(-1);
+  for(let j=0;j<s.goals.length;j++){
+   const g=s.goals[j],m=towerSocket(g),depth=m.y-p.y;
+   if(depth<=0||depth>cupInset+.02)continue;
+   // The pin already bears against the inside wall. Suppress the
+   // spring's free-air velocity as more of the cup surrounds the pin.
+   // Chassis translation, yaw and motion of the tower still count.
+   const contact=r.cupSocket===j?clamp(depth/rimRadius,0,1):0;
+   const d=dist(p,m);
+   if(d>socketMouth+contact*rollerPlay+.01)continue;
+   if(contact){
+    p.vx-=contact*(r.wristVx||0);p.vz-=contact*(r.wristVz||0);
+    if(d>socketMouth){
+     p.x=m.x+(p.x-m.x)*socketMouth/d;
+     p.z=m.z+(p.z-m.z)*socketMouth/d;
+    }
+    p.air.lean*=1-contact;
+   }
+   // Ignore upward linkage bounce unless it can lift the cup clear.
+   const rise=Math.max(0,p.vy-m.vy)**2/(2*gravity);
+   if(rise<=depth&&canNest(s,p,g,j,m,contact*depth)){
+    p.air.seat=j;p.air.top=topHeight(g);p.air.inset=depth;
+   }
+   break;
+  }
+ }
+ delete r.cupSocket;
  r.cup=r.pin='';r.paired=false;r.captureLock=.48;
  r.clawTarget=1;
  if(!keepRollers)r.rollerPulse=0;
@@ -598,7 +631,7 @@ function releaseAndLower(s,r){
 // The tapered socket has a little over an inch of radial play at entry.
 // These are practice estimates in inches, inches/sec and inches/sec^2.
 const rimRadius=1.57,halfPiece=3.24,nestingPitch=3.25;
-const socketMouth=1.08,gravity=386,contactRadius=2*rimRadius;
+const socketMouth=1.08,cupInset=3,rollerPlay=.15,gravity=386,contactRadius=2*rimRadius;
 // The next nesting position follows the same arc as the visible stack.
 // Differentiate that arc for impact speeds. Along the side, only the
 // section above the rocking joint moves; the goal base remains fixed.
@@ -631,21 +664,49 @@ function bounceOff(p,g,m=towerSocket(g)){
  delete a.seat;
 }
 const socketSpeed=p=>p.stack.length>1?10:14;
-function canNest(s,p,g,idx,m=towerSocket(g)){
+function canNest(s,p,g,idx,m=towerSocket(g),fallPastLip=m.y-p.y){
  const a=p.air,r=s.bots.find(bot=>bot.id===a.owner);
  if(!r||!canScore(s,r,g,p.stack.length)||isPin(p.stack[0])!==needsPin(g))return false;
  if(s.parts.some(q=>q!==p&&q.air?.seat===idx))return false;
+ const head=p.stack.length>1?2.6:isPin(p.stack[0])?6:3.6;
+ return socketFit(p,m,head,fallPastLip);
+}
+function socketFit(p,m,head,fallPastLip){
+ const a=p.air;
  const lateral=Math.hypot(p.vx-m.vx,p.vz-m.vz),vy=p.vy-m.vy;
  const lean=Math.sin(a.lean),tilt=Math.sin(m.tilt);
  const mismatch=tilt?Math.hypot(lean*Math.cos(a.yaw-m.angle)-tilt,lean*Math.sin(a.yaw-m.angle)):lean;
  const offset=dist(p,m)+halfPiece*mismatch;
  // Limit energy the plastic socket can dissipate. The taller pair has
  // less margin for a lateral hit. A lone pin can also clear the flipper.
- const pair=p.stack.length>1,head=pair?2.6:isPin(p.stack[0])?6:3.6;
  // Remove the last fraction of a tick below the contact plane.
- const dropHead=Math.max(0,vy*vy/(2*gravity)-(m.y-p.y));
+ const dropHead=Math.max(0,vy*vy/(2*gravity)-fallPastLip);
  const energy=dropHead/head+(lateral/socketSpeed(p))**2;
- return offset<=socketMouth&&energy<=1;
+ return offset<=socketMouth+1e-8&&energy<=1;
+}
+// A freestanding cup can take a gentle pin drop but cannot award points.
+// Goal slots are zero-based. Negative slots identify a loose cup by its
+// positive part ID so a pickup or split cannot redirect the falling pin.
+const floorLip=nestingPitch+halfPiece;
+const floorSocket=q=>({x:q.x,z:q.z,y:floorLip,vx:q.vx,vz:q.vz,vy:0,tilt:0});
+const openFloorCup=q=>q.angle===null&&!q.air&&!q.rock&&!q.righting&&!q.y&&!q.vy&&
+ q.stack.length===1&&!isPin(q.stack[0]);
+function enterFloorCup(s,p,overshoot=0){
+ if(p.stack.length!==1||!isPin(p.stack[0])||p.vy>0||p.air.tumble)return;
+ for(const q of s.parts){
+  if(!openFloorCup(q)||dist(p,q)>socketMouth+1e-8)continue;
+  // An unsupported rim tips at about 26 in/s. Leave stronger strikes
+  // with the collision solver rather than constraining them to the cup.
+  // On the first frame against the bottom stop, the finite difference
+  // still includes travel from before the impact. The stop absorbs it.
+  const atStop=p.y<=nestingPitch+.02;
+  if(!socketFit(p,floorSocket(q),26**2/(2*gravity),atStop?p.vy**2/(2*gravity):overshoot))continue;
+  if(s.parts.some(other=>other.air?.seat===-q.id))return;
+  if(atStop)p.vy=0;
+  p.air.seat=-q.id;
+  p.air.inset=clamp(floorLip-p.y-overshoot,0,halfPiece-.01);
+  return;
+ }
 }
 // Sweep the bottom of each released body past the top of the actual pile.
 // No steering forces act in free flight. Only the interior of a contacted
@@ -685,18 +746,26 @@ function stepDrop(s,p,oldY){
   }
   break;
  }
+ if(a.seat===undefined&&oldY>=floorLip&&p.y<floorLip)enterFloorCup(s,p,floorLip-p.y);
  if(a.seat!==undefined){
-  const g=s.goals[a.seat],r=s.bots.find(bot=>bot.id===a.owner);
-  if(topHeight(g)!==a.top||!canScore(s,r,g,p.stack.length)){
+  const floor=a.seat<0,r=s.bots.find(bot=>bot.id===a.owner);
+  const g=floor?s.parts.find(q=>q.id===-a.seat):s.goals[a.seat];
+  if(floor&&(!g||!openFloorCup(g))){
+   delete a.seat;delete a.inset;return;
+  }
+  if(!floor&&(topHeight(g)!==a.top||!canScore(s,r,g,p.stack.length))){
    bounceOff(p,g);return;
   }
-  const m=towerSocket(g),depth=clamp((m.y-p.y)/halfPiece,0,1),d=dist(p,m);
+  const m=floor?floorSocket(g):towerSocket(g),depth=clamp((m.y-p.y)/halfPiece,0,1),d=dist(p,m);
   // A blow can pull the lip out from under a partly inserted load.
   // Recheck lateral motion only: gravity powers the downward slide.
-  if(g.sway&&(d>socketMouth||Math.hypot(p.vx-m.vx,p.vz-m.vz)>socketSpeed(p))){
+  if((floor||g.sway)&&(d>socketMouth||Math.hypot(p.vx-m.vx,p.vz-m.vz)>socketSpeed(p))){
    bounceOff(p,g,m);return;
   }
-  const clearance=socketMouth*(1-depth);
+  // A pre-inserted cup takes up its remaining play during the last
+  // part of the slide, without jumping sideways when the claw opens.
+  const travel=halfPiece-(a.inset||0);
+  const clearance=socketMouth*clamp((halfPiece+p.y-m.y)/travel,0,1);
   if(d>clearance){
    p.x=m.x+(p.x-m.x)*clearance/d;p.z=m.z+(p.z-m.z)*clearance/d;
    p.vx=m.vx;p.vz=m.vz;
@@ -705,10 +774,20 @@ function stepDrop(s,p,oldY){
   if(m.tilt){a.lean=depth*m.tilt;a.yaw=m.angle}
   if(depth>=1){
    g.stack.push(...p.stack);s.parts.splice(s.parts.indexOf(p),1);
-   tell(r,p.stack.length===2?'Stack seated':isPin(p.stack[0])?'Pin seated':'Cup seated');
+   if(r)tell(r,floor?'Pin in floor cup':p.stack.length===2?'Stack seated':isPin(p.stack[0])?'Pin seated':'Cup seated');
   }
   return;
  }
+ // Two incompatible ends balanced exactly on the centerline can
+ // otherwise stay suspended forever on the solver's spherical caps.
+ if(!a.tumble&&p.y>rimRadius&&Math.abs(p.vy)<gravity*dt&&Math.abs(oldY-p.y)<.003){
+  a.rest=(a.rest||0)+dt;
+  if(a.rest>=.1){
+   const angle=p.id*2.39996323;
+   p.vx+=Math.cos(angle)*3;p.vz+=Math.sin(angle)*3;
+   a.yaw=angle;a.tumble=2;
+  }
+ }else if(a.rest)a.rest=0;
  if(p.y<=0&&p.vy<=0){
   delete p.air;p.y=0;
   if(a.tumble||a.lean>.32){
@@ -729,12 +808,14 @@ function rearSwitch(s,r){
 }
 // A ram transfers one impulse before the wall collision reflects velocity.
 // Rebounding against the wall or holding reverse cannot repeat that impulse.
-const ramSpeed=13.5,ramClearance=2,ramRunup=7;
+const ramSpeed=13.5,ramClearance=2,ramRunup=7,ramLiftMax=3;
 function ramToggle(s,r,impact){
  const bar=rearSwitch(s,r);
  if(!bar||r.ramLock===bar.q)return;
+ // Check actual lift travel at impact. Even a high strike needs a new
+ // run-up, so lowering while pressed against the wall cannot flip it.
  r.ramLock=bar.q;
- if(impact<ramSpeed||bar.ram||bar.delay>0)return;
+ if(r.lift>ramLiftMax||impact<ramSpeed||bar.ram||bar.delay>0)return;
  bar.ram=true;
 }
 // The bars on the blue half are mounted with the red and blue faces
@@ -810,8 +891,8 @@ function scores(s,awp){
  if(s.phase!=='auto')for(let r of s.bots)if(midpoint(r))out[r.c].mid+=8;
  for(let g of s.goals){
   let sw=s.switches[g.q],owner=sw?(sw.delay>0?'Y':sw.c):out.R.mid===out.B.mid?'Y':out.R.mid>out.B.mid?'R':'B';
-  // SC4/7. A moving or touched toggle is neutral at the auton buzzer.
-  if(sw&&s.phase==='auto'&&(sw.travel||sw.ram||sw.flap||s.bots.some(r=>r.toggleContact===g.q)))owner='Y';
+  // Both goals stay neutral until the bar has settled and the robot clears it.
+  if(sw&&(sw.travel||sw.ram||sw.flap||s.bots.some(r=>r.toggleContact===g.q)))owner='Y';
   const halves=awp?{R:0,B:0}:null;
   for(let i=0;i<g.stack.length;i++){
    let p=g.stack[i];if(!isPin(p))continue;
@@ -852,28 +933,40 @@ function autonomousResult(s){
 // A miss hits the rail. No attracting force is applied from outside the pocket.
 function goalContact(r,g,sum){
  const {forward,side}=inClaw(r,g),off=Math.abs(side);
- if(forward<=0||off>=3.2)return false;
- const {goalSeat:seat,guideSlope:slope,guideClearance:mouth}=robotSpec(r);
+ const outer=3.2;
+ if(forward<=0||off>=outer)return false;
+ const {goalSeat:seat,guideSlope,guideClearance:mouth}=robotSpec(r);
  const f=Math.cos(r.a),h=Math.sin(r.a),sign=Math.sign(side);
  let vx=f*r.vx+h*r.vz,vz=-h*r.vx+f*r.vz;
- const throat=seat+slope*Math.min(off,mouth);
- const wing=clamp((off-mouth)/(3.2-mouth),0,1);
- const stop=throat+(Math.sqrt(sum*sum-off*off)-throat)*wing;
+ // Use the local slope of the curved wing that joins the inner V to
+ // the bumper. A push on either face can slide the chassis sideways.
+ const throat=seat+guideSlope*Math.min(off,mouth);
+ const wing=Math.max(0,(off-mouth)/(outer-mouth)),rim=Math.sqrt(sum*sum-off*off);
+ const stop=throat+(rim-throat)*wing;
+ const slope=wing?(rim-throat)/(outer-mouth)-off*wing/rim:guideSlope;
  const depth=stop-forward;
  if(depth<=0)return true;
  let shift=0,back=depth;
- if(off>mouth+1e-8){
-  // Oblique hits on the drive rails cannot be pulled through the throat.
-  vx=Math.min(vx,0);
- }else if(forward<=seat+.025&&off<.06){
+ if(!off||forward<=seat+.025&&off<.06&&vx>0){
   shift=side;back=Math.max(0,seat-forward);
   vx=Math.min(vx,0);vz=0;
  }else{
   const k=1/(1+slope*slope);
-  shift=sign*Math.min(off,depth*slope*k);
+  // A light push loses more motion to tire scrub. The incoming speed
+  // accounts for a coasting hit even after the driver lets off the stick.
+  const pressure=clamp(Math.max(r.drivePressure||0,vx/topSpeed(r)),0,1);
+  const slide=1-.25*(1-pressure);
+  // On the wing, resolve penetration against the bumper first. The
+  // redirected velocity moves the robot along the curve next step.
+  // Turning in place can also press the inner V against the goal.
+  if(!wing&&(vx>0||r.omega))shift=sign*Math.min(off,depth*slope*k);
   back=depth-slope*Math.abs(shift);
   const impulse=Math.max(0,vx-sign*slope*vz)*k;
-  vx-=impulse;vz+=sign*slope*impulse;
+  // The base absorbs a hard hit. Limit the redirected slide so it
+  // cannot launch the claw sideways into the exposed stack.
+  const lateral=vz+sign*slope*impulse;
+  const friction=impulse>0&&vx>0?Math.min(slide,(3+9*pressure)/Math.max(1,sign*lateral)):1;
+  vx=(vx-impulse)*friction;vz=lateral*friction;
   if(Math.abs(shift)>=off){vx=Math.min(vx,0);vz=0}
  }
  r.x-=f*back+h*shift;r.z+=f*shift-h*back;
@@ -971,8 +1064,39 @@ function guideContact(s,a,b){
 // Use the same below-wall CAD support points in setup and in play.
 const classicHull=[[-8.44,6.89],[7.5,6.89],[8.23,5.66],[9.36,1.89]];
 const novHull=[[-8.23,3.4],[-7.5,6.8],[-6.3,8.13],[7.5,6.8],[9.35,3.81]];
+const hullFor=r=>isConcept(r)?robotSpec(r).hull:isNov(r)?novHull:classicHull;
+// Project the diamond and the rotated chassis onto both sets of edge
+// normals. Cache the outward faces of the mirrored CAD outline per model.
+const midfieldFaces=new WeakMap();
+function midpoint(r){
+ const d=CAD.p,range=Math.abs(r.x)+Math.abs(r.z);
+ if(range<=d)return true;
+ if(range>d+20)return false;
+ const hull=hullFor(r),f=Math.cos(r.a),h=Math.sin(r.a);
+ let faces=midfieldFaces.get(hull);
+ if(!faces){
+  faces=[];
+  const points=hull.flatMap(([x,z])=>[[x,z],[x,-z]]);
+  for(const [x,z] of points)for(const [u,v] of points){
+   const nx=v-z,nz=x-u,k=x*nx+z*nz;
+   if(k>0&&points.every(([a,b])=>a*nx+b*nz<=k+1e-8))faces.push([nx,nz,k]);
+  }
+  midfieldFaces.set(hull,faces);
+ }
+ for(const [u,v,k] of faces){
+  const nx=u*f-v*h,nz=u*h+v*f;
+  if(-r.x*nx-r.z*nz>k+d*Math.max(Math.abs(nx),Math.abs(nz)))return false;
+ }
+ for(const [nx,nz] of [[1,1],[1,-1],[-1,1],[-1,-1]]){
+  const gap=r.x*nx+r.z*nz-d;
+  if(gap<=0)continue;
+  const u=nx*f+nz*h,v=Math.abs(nz*f-nx*h);
+  if(!hull.some(([x,z])=>v*z-x*u>=gap))return false;
+ }
+ return true;
+}
 function hullDepth(r,angle){
- const shape=isConcept(r)?robotSpec(r).hull:isNov(r)?novHull:classicHull;
+ const shape=hullFor(r);
  const c=Math.cos(angle),h=Math.abs(Math.sin(angle));
  let depth=r.rad;
  for(const [x,z] of shape)depth=Math.max(depth,-x*c+z*h);
@@ -1104,10 +1228,11 @@ function autopilot(s,r){
   if(!isNov(r)){t=sw;cmd='q'}
   else{
    // On either home wall, make a second run from the rival color to ours.
+   r.liftTarget=0;
    if(sw.ram||sw.delay>0)return [0,0];
    const [x,z]=dirs[q],d=wall-r.rad-ramRunup;
    t={x:x*d,z:z*d};
-   if(dist(r,t)<3.5)r.ramRun=true;
+   if(dist(r,t)<3.5&&r.lift<=ramLiftMax)r.ramRun=true;
    if(r.ramRun){
     const aligned=x*Math.cos(r.a)+z*Math.sin(r.a)<-.98;
     return [-x,-z,aligned?-.72:0];
@@ -1357,6 +1482,8 @@ function drive(s,r,u,auto=s.phase==='auto'||r.ai){
  // Less normal force on the unloaded wheels limits available torque.
  let traction=1-.92*clamp((r.balance-.21)/.53,0,1);
  const lTarget=(demand+steer)/scale,rTarget=(demand-steer)/scale;
+ // At a hard stop the speed is zero even with both motors pushing.
+ r.drivePressure=Math.max(0,power/scale)*traction;
  const gain=isNov(r)?1.5:(spec.accel||1);
  let lMin=-treadLimit(left,lTarget,-1,traction,driveSpeed,gain),lMax=treadLimit(left,lTarget,1,traction,driveSpeed,gain);
  let rMin=-treadLimit(right,rTarget,-1,traction,driveSpeed,gain),rMax=treadLimit(right,rTarget,1,traction,driveSpeed,gain);
@@ -1414,27 +1541,85 @@ function sideRollerStrike(s,r,approachX,approachZ){
   return;
  }
 }
+// Cancel only spring deflection into a stop. Holding down cannot pump
+// the linkage, and the next upward command still lifts away freely.
+function stopLift(r,top,depth){
+ const q=r.liftFlex;
+ if(q){
+  q.y=q.vy=0;
+  depth=top+halfPiece-gripCenter(r).y;
+ }
+ const up=Math.max(.25,Math.cos(r.pitch)*Math.cos(r.roll));
+ r.lift=Math.min(robotSpec(r).liftMax,r.lift+Math.max(0,depth)/up);
+ if(r.liftTarget<r.lift)r.liftTarget=r.lift;
+}
 // Resolve the held base or closed roller throat against a goal. An empty,
 // open claw can straddle a seated piece and back away on either side.
 function limitLift(s,r){
  const loaded=r.pin||r.cup;
+ const previous=r.cupSocket;
+ if(previous!==undefined)delete r.cupSocket;
  if(!loaded&&(r.clawTarget>=.7||r.claw>=.7))return;
- for(const g of s.goals){
-  if(dist(r,g)>23)continue;
-  const center=gripCenter(r),m=towerSocket(g,center.y),top=m.y,d=dist(center,m);
-  let depth=top+halfPiece-center.y;
-  if(d>=contactRadius||depth<=0)continue;
-  // A downward crossing loads the lift. Cancel the part of the spring
-  // deflection into the stop so holding down cannot pump the linkage.
-  if(r.lastGripBottom>=top-m.vy*dt-.02||depth<.02){
-   const q=r.liftFlex;
-   if(q){
-    q.y=q.vy=0;
-    depth=top+halfPiece-gripCenter(r).y;
+ if(r.pin&&!r.cup&&r.lift<floorLip+1&&r.lastGripBottom>=nestingPitch-.02){
+  const c=gripCenter(r),bottom=c.y-halfPiece;
+  if(bottom<floorLip)for(const q of s.parts){
+   if(q.angle!==null||q.air||q.y||q.stack.length!==1)continue;
+   const d=dist(c,q);
+   if(d>=contactRadius)continue;
+   const cup=openFloorCup(q);
+   const inserted=cup&&r.lastGripBottom<floorLip-.02&&d<=socketMouth+rollerPlay;
+   // The reach of a four-bar changes as it lowers. A pin already in a
+   // loose cup bears on the wall and slides the cup along the tile.
+   if(inserted&&d>socketMouth){
+    q.x+=(c.x-q.x)*(d-socketMouth)/d;
+    q.z+=(c.z-q.z)*(d-socketMouth)/d;
    }
-   const up=Math.max(.25,Math.cos(r.pitch)*Math.cos(r.roll));
-   r.lift=Math.min(robotSpec(r).liftMax,r.lift+Math.max(0,depth)/up);
-   if(r.liftTarget<r.lift)r.liftTarget=r.lift;
+   const stop=cup&&(inserted||d<=socketMouth)?nestingPitch:floorLip;
+   if(bottom<stop&&r.lastGripBottom>=stop-.02){
+    stopLift(r,stop,stop-bottom);break;
+   }
+  }
+ }
+ for(let j=0;j<s.goals.length;j++){
+  const g=s.goals[j];
+  if(dist(r,g)>23)continue;
+  const center=gripCenter(r),m=towerSocket(g,center.y),d=dist(center,m);
+  let top=m.y,depth=top+halfPiece-center.y;
+  if(depth<=0)continue;
+  if(d>=contactRadius){
+   // At full extension a hard stop can pitch the wrist past the pin
+   // while the post is still below the bridge behind the jaws. Stop on
+   // that bridge so the returning lift cannot drive the base through the goal.
+   const {forward,side}=inClaw(r,m);
+   if(!loaded||forward<robotSpec(r).goalSeat-.1||forward>gripReach(r)+rimRadius||
+      Math.abs(side)>rimRadius||inClaw(r,center).forward<=forward||
+      r.lastGripBottom<top-m.vy*dt-.02)continue;
+  }
+  // A held cup can slide over a pin. Once inside, its inner wall
+  // bears against the pin until the driver lifts clear or lets go.
+  // This also keeps wrist flex from flipping to the outer collision.
+  const inside=previous===j;
+  const fromAbove=r.lastGripBottom>=top-cupInset-m.vy*dt-.02;
+  if(r.cup&&!needsPin(g)&&d<contactRadius&&(inside||d<=socketMouth&&fromAbove)){
+   const wallLimit=socketMouth+rollerPlay;
+   if(d>wallLimit){
+    // React against the drivetrain only for motion of the chassis.
+    // A brief flex of the raised mast should not kick the wheels back
+    // and cause another impact with the guide on the following tick.
+    const reach=gripReach(r),x=r.x+reach*Math.cos(r.a)-m.x,z=r.z+reach*Math.sin(r.a)-m.z;
+    const span=Math.hypot(x,z),nx=span?x/span:0,nz=span?z/span:0;
+    const outward=Math.max(0,(r.vx-m.vx)*nx+(r.vz-m.vz)*nz);
+    if(span>wallLimit){
+     r.vx-=nx*outward;r.vz-=nz*outward;
+     r.x-=nx*(span-wallLimit);r.z-=nz*(span-wallLimit);
+    }
+   }
+   if(depth>.02)r.cupSocket=j;
+   top-=cupInset;depth-=cupInset;
+   if(depth<=0)continue;
+  }
+  if(r.lastGripBottom>=top-m.vy*dt-.02||depth<.02||inside&&r.cupSocket===j){
+   stopLift(r,top,depth);
    continue;
   }
   // Approaching too low is a horizontal collision. Remove only the
@@ -1655,6 +1840,8 @@ function settleAtBuzzer(s){
   stepTowers(s);
   indexSwitches(s);
  }
+ // Robots can coast onto or off a switch after powered mechanisms stop.
+ for(const r of s.bots)r.toggleContact=rearSwitch(s,r)?.q??-1;
 }
 function tick(s,inputs){
  if(s.paused||s.phase==='done')return;

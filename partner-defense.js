@@ -108,6 +108,14 @@ function partnerDefenseDrive(s,r,press){
   if(target)return partnerSteer(s,r,m,partnerWaypoint(s,r,m,target),.72);
  }
  const q=r.partnerWall??1,bar=s.switches[q],[x,z]=dirs[q];
+ // After a retake, face inward and ease the bumper back to the guard
+ // lane. Keep the shaft clear without turning across the opponent's path.
+ const standOff=2;
+ if(bar.c===r.c&&Math.abs(r.z*x-r.x*z)<12){
+  const gap=wall-r.x*x-r.z*z-r.rad;
+  if(gap<standOff+2&&x*Math.cos(r.a)+z*Math.sin(r.a)<-.9)
+   return [-x,-z,clamp((standOff-gap)*.18,-.1,.22)];
+ }
  // Let the powered rear shaft do the work. Only issue the normal toggle
  // command once the chassis is inside the usable span of the bar.
  if(bar.c!==r.c&&!bar.delay&&!bar.ram&&dist(r,bar)<19&&Math.abs(r.z*x-r.x*z)<12){
@@ -116,7 +124,7 @@ function partnerDefenseDrive(s,r,press){
  const rival=nearest(s.bots,bar,b=>b.c!==r.c,40);
  const across=rival?rival.z*x-rival.x*z:0;
  const side=bar.c===r.c?clamp(across*.5,-5,5):rival&&dist(rival,bar)<24?Math.sign(-across||1)*10:0;
- const depth=wall-r.rad-2;
+ const depth=wall-r.rad-standOff;
  const lane={x:depth*x-side*z,z:depth*z+side*x};
  if(dist(r,lane)<2.5)return [-x,-z,0];
  return partnerSteer(s,r,m,partnerWaypoint(s,r,m,lane),.72);

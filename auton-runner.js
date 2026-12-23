@@ -148,6 +148,8 @@ function autonToggle(s,r,m,u,clear){
  }
  // NOV indexes the bar in reverse with real impacts. Rebuild speed for
  // each strike, including the second strike on either home wall.
+ r.liftTarget=Math.min(r.liftTarget,ramLiftMax);
+ if(r.lift>ramLiftMax)return;
  const gap=wall-r.rad-x*r.x-z*r.z;
  if(r.ramLock===t.q)m.striking=false;
  if(gap>=ramRunup-.5)m.striking=true;

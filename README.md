@@ -8,19 +8,20 @@ Use the autonomous planner to create a route or pick a preset. In 2v2 practice, 
 
 ## Controls
 
-Choose **Settings → Keyboard controls** to change a key. Select its current assignment, press a replacement, then choose **Apply keys**. Assigning a key that's already in use swaps the two bindings.
+Open **Settings → Customize controls** or pause a match. Choose **Keyboard**, **Xbox**, or **VEX V5**. For a controller, use the dropdown or select **Bind**, release the controls, then press a button or move a stick. Adjust the dead zone and speeds and select **Apply controls**. The keyboard accepts two keys per action. Select a slot and press its new key, then choose **Apply keys**. Layouts are saved separately in this browser.
 
-| Action | Keyboard defaults | VEX V5 |
-| --- | --- | --- |
-| Drive | WASD or arrow keys | Left stick forward/back, right stick to turn |
-| Raise / lower lift | I / K | L1 / L2 |
-| Release and lower | I + K | L1 + L2 |
-| Intake / eject | E / H | R2 / R1 |
-| Open / close claw | O / P | D-pad up / down |
-| Score / drop | X or Space / B | X / B |
-| Flip pin / cup on Roller Claw Cascade | F / R | D-pad left / right |
-| Match load on Roller Claw Cascade | L | Y |
-| Camera / pause | C / Esc | On-screen controls |
+| Action | Keyboard defaults | Xbox defaults | VEX V5 defaults |
+| --- | --- | --- | --- |
+| Drive | WASD or arrow keys | Left stick forward/back, right stick to turn | Left stick forward/back, right stick to turn |
+| Raise / lower lift | I / K | LB / LT | L1 / L2 |
+| Release and lower | I + K | LB + LT | L1 + L2 |
+| Intake / eject | E / H | RT / RB | R2 / R1 |
+| Open / close claw | O / P | D-pad up / down | D-pad up / down |
+| Score / drop | X or Space / B | X / B | X / B |
+| Flip pin / cup on Roller Claw Cascade | F / R | Left / right stick clicks | D-pad left / right |
+| Match load on Roller Claw Cascade | L | Y | Y |
+| Rear intake / flip pin / match load on 938M | G / F / L | A / Y / left stick click | A / Y / D-pad left |
+| Camera / pause | C / Esc | View / Menu | On-screen controls |
 
 For a V5 controller, turn it off and connect a micro-USB data cable. Leave it on the charging screen, focus the game, and press a button other than Power. Open the controller panel to test the sticks and adjust mappings. Xbox controllers are supported too. The in-game guide shows controls for the selected robot.
 
@@ -46,11 +47,11 @@ Open [localhost:8000](http://localhost:8000/). The game loads both geometry file
 ## Project files
 
 - `index.html` and `style.css` define the interface. The scripts load in the order given in the HTML.
-- `app.js`, `keyboard.js`, and `gamepad.js` handle gameplay and input.
+- `app.js`, `keyboard.js`, `pad-bindings.js`, and `gamepad.js` handle gameplay and input.
 - `physics.js`, `dynamics.js`, and the mechanism scripts handle motion, contact and scoring.
 - `models.js` describes the field and robots. The two `geometry-*.bin` files contain the compressed meshes used by `render.js`.
 - `network.js` handles peer-to-peer matches. The replay scripts implement Skills playback and path visualization.
 
 The simulator uses [cannon-es](https://github.com/pmndrs/cannon-es) 0.20.0. Its MIT license notice is included in `cannon-es.js`. Scores, dimensions, and robot behavior are practice estimates.
 
-This GitHub release corresponds to simulator build `4b979674`. The Netlify version is updated separately.
+This GitHub release corresponds to simulator build `2b5b3bce`. The Netlify version is updated separately.

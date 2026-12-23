@@ -110,9 +110,9 @@ function editLoad(action,keepFocus=false){
 }
 function matchLoadTip(id){
  const bot={model:id};
- if(hasThroughIntake(bot))return 'Lower the lift and back up to the chute. Hold <b>RT</b> or <b>'+keyText('e')+'</b> to feed the load forward.';
+ if(hasThroughIntake(bot))return 'Lower the lift and back up to the chute. Hold <b>'+padText('e')+'</b> or <b>'+keyText('e')+'</b> to feed the load forward.';
  if(jawOnly(bot)||pneumatic(bot))return 'Lower the claw and center the load between the jaws.';
- return 'Lower the claw and hold <b>RT</b> or <b>'+keyText('e')+'</b> as the chute clears. Either roller can pull the load in.';
+ return 'Lower the claw and hold <b>'+padText('e')+'</b> or <b>'+keyText('e')+'</b> as the chute clears. Either roller can pull the load in.';
 }
 function skillsSetup(){showLoads('skills')}
 function showLoads(team='R'){
