@@ -1,5 +1,5 @@
 import {unlock} from './unlock.js';
-import {files} from './release.js?v=228cf4a7774764c1';
+import {files} from './release.js?v=0d10e91da292f7a0';
 
 const pass = document.getElementById('password');
 const toggle = document.getElementById('toggle');
